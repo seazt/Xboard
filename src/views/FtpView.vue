@@ -21,7 +21,7 @@ import {
   type DropdownOption,
 } from 'naive-ui'
 import { menuIcon } from '@/components/icons/lucideIcons'
-import { ChevronDownOutline, FolderOutline, TerminalOutline, ServerOutline, CubeOutline, GlobeOutline, ShieldCheckmarkOutline, PulseOutline, GitNetworkOutline } from '@vicons/ionicons5'
+import { ChevronDownOutline, FolderOutline, TerminalOutline, ServerOutline, CubeOutline, GlobeOutline, ShieldCheckmarkOutline, PulseOutline, GitNetworkOutline, ShieldHalfOutline } from '@vicons/ionicons5'
 import WorkspaceLayout from '@/components/WorkspaceLayout.vue'
 import SessionSidebar from '@/components/SessionSidebar.vue'
 import XtermTerminal from '@/components/XtermTerminal.vue'
@@ -36,6 +36,7 @@ const RemoteSitesPanel = defineAsyncComponent(() => import('@/components/RemoteS
 const RemoteSslPanel = defineAsyncComponent(() => import('@/components/RemoteSslPanel.vue'))
 const SiteMonitorPanel = defineAsyncComponent(() => import('@/components/SiteMonitorPanel.vue'))
 const RemoteDockerPanel = defineAsyncComponent(() => import('@/components/RemoteDockerPanel.vue'))
+const RemoteFirewallPanel = defineAsyncComponent(() => import('@/components/RemoteFirewallPanel.vue'))
 const TunnelView = defineAsyncComponent(() => import('@/views/TunnelView.vue'))
 const SiteSettingsModal = defineAsyncComponent(() => import('@/components/SiteSettingsModal.vue'))
 const JavaSettingsModal = defineAsyncComponent(() => import('@/components/JavaSettingsModal.vue'))
@@ -90,7 +91,7 @@ const paneAlive = usePageAlive()
 const connectingId = ref<string | null>(null)
 const activeProfileId = ref<string | null>(null)
 const panelMode = ref<'terminal' | 'files' | 'ai'>('terminal')
-type SshWorkspace = 'server' | 'docker' | 'sites' | 'uptime' | 'ssl' | 'tunnel'
+type SshWorkspace = 'server' | 'docker' | 'sites' | 'uptime' | 'ssl' | 'tunnel' | 'firewall'
 const sshWorkspace = ref<SshWorkspace>((localStorage.getItem('xb-ssh-ws') as SshWorkspace) || 'server')
 const siteScan = ref<RemoteSiteScan>({ sites: [], certs: [], nginx: false, bt: false })
 const siteLoading = ref(false)
@@ -2176,6 +2177,7 @@ onUnmounted(() => aiDrawer.unregister('ftp'))
       <button type="button" :class="{ on: sshWorkspace === 'ssl' }" @click="sshWorkspace = 'ssl'"><NIcon size="16"><ShieldCheckmarkOutline /></NIcon>SSL 证书</button>
       <button type="button" :class="{ on: sshWorkspace === 'uptime' }" @click="sshWorkspace = 'uptime'"><NIcon size="16"><PulseOutline /></NIcon>网页监控</button>
       <button type="button" :class="{ on: sshWorkspace === 'tunnel' }" @click="sshWorkspace = 'tunnel'"><NIcon size="16"><GitNetworkOutline /></NIcon>内网穿透</button>
+      <button type="button" :class="{ on: sshWorkspace === 'firewall' }" @click="sshWorkspace = 'firewall'"><NIcon size="16"><ShieldHalfOutline /></NIcon>防火墙</button>
     </div>
     <div
       ref="remoteWorkspaceRef"
@@ -2246,6 +2248,11 @@ onUnmounted(() => aiDrawer.unregister('ftp'))
 
         <RemoteDockerPanel
           v-if="sshWorkspace === 'docker'"
+          :connected="!!activeTab"
+          :session-id="activeSessionId || ''"
+        />
+        <RemoteFirewallPanel
+          v-if="sshWorkspace === 'firewall'"
           :connected="!!activeTab"
           :session-id="activeSessionId || ''"
         />

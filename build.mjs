@@ -7,6 +7,9 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { syncVersion } from './scripts/desktop-version.mjs'
+import { loadProjectEnv } from './scripts/load-env.mjs'
+
+loadProjectEnv()
 
 const root = fileURLToPath(new URL('.', import.meta.url))
 process.chdir(root)

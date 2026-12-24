@@ -1,6 +1,10 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import { resolve } from 'path'
+import { loadProjectEnv } from './scripts/load-env.mjs'
+
+// 与 Tauri 脚本共用同一份 .env（XB_API_BASE）；未配置时回退本地 xboard-web
+const API_TARGET = (loadProjectEnv().XB_API_BASE || 'http://127.0.0.1:5174').replace(/\/$/, '')
 
 export default defineConfig({
   plugins: [vue()],
@@ -25,12 +29,14 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api/ads': {
-        target: 'http://127.0.0.1:5174',
+        target: API_TARGET,
         changeOrigin: true,
+        secure: true,
       },
       '/api/visits': {
-        target: 'http://127.0.0.1:5174',
+        target: API_TARGET,
         changeOrigin: true,
+        secure: true,
       },
     },
     watch: {

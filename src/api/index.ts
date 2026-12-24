@@ -1675,8 +1675,8 @@ export async function cloudTrackAdClick(adId: number, source = 'client'): Promis
 
 export async function cloudListAds(): Promise<CloudAd[]> {
   try {
-    const ads = pickAdsPayload(await invoke('cloud_list_ads'))
-    if (ads.length) return ads
+    // 桌面端接口调用成功就以结果为准（没有广告就是空数组），不再回退到本地 /api/ads
+    return pickAdsPayload(await invoke('cloud_list_ads'))
   } catch {
     /* fallback to website API */
   }
