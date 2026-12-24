@@ -5,14 +5,17 @@ import {
   NCheckbox,
   NDataTable,
   NFormItem,
+  NIcon,
   NInput,
   NInputNumber,
   NModal,
   NSelect,
+  NTooltip,
   NTabs,
   NTabPane,
   type DataTableColumns,
 } from 'naive-ui'
+import { HelpCircleOutline } from '@vicons/ionicons5'
 import { api } from '@/api'
 import {
   SSH_AUTH_OPTIONS,
@@ -377,17 +380,98 @@ function patchEnv(id: string, key: 'name' | 'value', value: string) {
           <NInput v-model:value="tunnelEdit.name" />
         </NFormItem>
         <div class="grid2">
-          <NFormItem label="绑定 IP" label-placement="top">
-            <NInput v-model:value="tunnelEdit.bindHost" />
+          <NFormItem label-placement="top">
+            <template #label>
+              <span class="label-with-tip">
+                绑定 IP
+                <NTooltip trigger="hover" placement="top" to="body">
+                  <template #trigger>
+                    <button type="button" class="hint-btn" aria-label="绑定 IP 说明">
+                      <NIcon size="14"><HelpCircleOutline /></NIcon>
+                    </button>
+                  </template>
+                  <div class="tunnel-tip">
+                    <div><strong>你自己电脑</strong>上开启监听的 IP（隧道入口在哪台机器，这里就写哪台）。</div>
+                    <ul>
+                      <li><code>127.0.0.1</code>（推荐）：只允许本机程序访问这个隧道，最安全。</li>
+                      <li><code>0.0.0.0</code>：监听所有网卡，同一局域网的其他电脑也能通过你的端口连进来，慎用。</li>
+                      <li>具体内网 IP（如 <code>192.168.1.10</code>）：只绑定到你电脑指定的那块网卡上。</li>
+                    </ul>
+                  </div>
+                </NTooltip>
+              </span>
+            </template>
+            <NInput v-model:value="tunnelEdit.bindHost" placeholder="默认 127.0.0.1" />
           </NFormItem>
-          <NFormItem label="绑定端口" label-placement="top">
-            <NInputNumber v-model:value="tunnelEdit.bindPort" :min="0" :max="65535" style="width: 100%" />
+          <NFormItem label-placement="top">
+            <template #label>
+              <span class="label-with-tip">
+                绑定端口
+                <NTooltip trigger="hover" placement="top" to="body">
+                  <template #trigger>
+                    <button type="button" class="hint-btn" aria-label="绑定端口说明">
+                      <NIcon size="14"><HelpCircleOutline /></NIcon>
+                    </button>
+                  </template>
+                  <div class="tunnel-tip">
+                    <div><strong>你自己电脑</strong>上开启的本地端口号，本地软件连「这个端口」即可进入隧道。</div>
+                    <ul>
+                      <li>填本机没被占用的端口（1–65535），建议用高位端口，如 <code>13306</code>、<code>16379</code>、<code>18080</code>。</li>
+                      <li>若本机已运行 MySQL（占用了 3306），本地映射请改用 <code>13306</code>。</li>
+                      <li>填 <code>0</code> 不会启动隧道。</li>
+                    </ul>
+                  </div>
+                </NTooltip>
+              </span>
+            </template>
+            <NInputNumber v-model:value="tunnelEdit.bindPort" :min="0" :max="65535" placeholder="如 13306" style="width: 100%" />
           </NFormItem>
-          <NFormItem v-if="!String(tunnelEdit.kind).startsWith('socks5')" label="目标 IP" label-placement="top">
-            <NInput v-model:value="tunnelEdit.destHost" />
+          <NFormItem v-if="!String(tunnelEdit.kind).startsWith('socks5')" label-placement="top">
+            <template #label>
+              <span class="label-with-tip">
+                目标 IP
+                <NTooltip trigger="hover" placement="top" to="body">
+                  <template #trigger>
+                    <button type="button" class="hint-btn" aria-label="目标 IP 说明">
+                      <NIcon size="14"><HelpCircleOutline /></NIcon>
+                    </button>
+                  </template>
+                  <div class="tunnel-tip">
+                    <div><strong>站在「SSH 服务器」的视角</strong>去连的目标地址（不是你的电脑！）。</div>
+                    <ul>
+                      <li><code>127.0.0.1</code>：指 <strong>SSH 服务器自己的本机</strong>（最常用，比如 MySQL 就装在这台服务器上）。</li>
+                      <li>内网 IP（如 <code>192.168.1.50</code>）：SSH 服务器所在内网里的另一台机器（要求服务器能连到它）。</li>
+                    </ul>
+                    <div class="tip-example">例：目标填 127.0.0.1:3306，表示把服务器本机的 MySQL 映射到你电脑。</div>
+                  </div>
+                </NTooltip>
+              </span>
+            </template>
+            <NInput v-model:value="tunnelEdit.destHost" placeholder="默认 127.0.0.1（服务器本机）" />
           </NFormItem>
-          <NFormItem v-if="!String(tunnelEdit.kind).startsWith('socks5')" label="目标端口" label-placement="top">
-            <NInputNumber v-model:value="tunnelEdit.destPort" :min="0" :max="65535" style="width: 100%" />
+          <NFormItem v-if="!String(tunnelEdit.kind).startsWith('socks5')" label-placement="top">
+            <template #label>
+              <span class="label-with-tip">
+                目标端口
+                <NTooltip trigger="hover" placement="top" to="body">
+                  <template #trigger>
+                    <button type="button" class="hint-btn" aria-label="目标端口说明">
+                      <NIcon size="14"><HelpCircleOutline /></NIcon>
+                    </button>
+                  </template>
+                  <div class="tunnel-tip">
+                    <div><strong>目标服务</strong>在 SSH 服务器那一侧实际监听的端口号。</div>
+                    <ul>
+                      <li>MySQL / MariaDB：<code>3306</code>；PostgreSQL：<code>5432</code></li>
+                      <li>Redis：<code>6379</code>；SSH：<code>22</code></li>
+                      <li>Web 网站：如 <code>80</code>、<code>8080</code>、<code>443</code>（以程序实际配置为准）</li>
+                    </ul>
+                    <div class="tip-example">本地映射连好后，客户端里填「127.0.0.1 : 绑定端口」。</div>
+                  </div>
+                </NTooltip>
+              </span>
+            </template>
+            <NInputNumber v-model:value="tunnelEdit.destPort" :min="0" :max="65535" placeholder="如 3306" style="width: 100%" />
           </NFormItem>
         </div>
         <NCheckbox v-model:checked="tunnelEdit.disabled">禁用隧道</NCheckbox>
@@ -466,6 +550,31 @@ function patchEnv(id: string, key: 'name' | 'value', value: string) {
 }
 .host-row { display: flex; gap: 8px; width: 100%; }
 .hint { font-size: 12px; color: var(--xb-text-muted); margin: 0 0 8px; }
+.label-with-tip { display: inline-flex; align-items: center; gap: 4px; }
+.hint-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--xb-text-muted);
+  cursor: help;
+}
+.hint-btn:hover { color: var(--xb-text-secondary); }
+.tunnel-tip {
+  width: 320px;
+  max-width: calc(100vw - 48px);
+  font-size: 12px;
+  line-height: 1.65;
+  word-break: break-word;
+}
+.tunnel-tip ul { margin: 6px 0 0; padding-left: 16px; }
+.tunnel-tip li + li { margin-top: 3px; }
+.tunnel-tip code { font-size: 11px; }
+.tip-example { margin-top: 6px; opacity: 0.85; }
 .table-wrap { min-height: 220px; position: relative; }
 .empty {
   position: absolute;

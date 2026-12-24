@@ -1,3 +1,5 @@
+import { defaultMqttExtras, type MqttExtras } from './mqttConfig'
+
 export type DbEngine =
   | 'mysql'
   | 'mariadb'
@@ -41,7 +43,7 @@ export type ServerKind = 'ssh' | 'ssh-tunnel' | 'rdp' | 'telnet' | 'serial'
 export interface ConnKindCard {
   id: string
   name: string
-  group: 'database' | 'server'
+  group: 'database' | 'server' | 'protocol'
   engine?: DbEngine
   sessionKind?: ServerKind
   vendor?: CloudVendor
@@ -101,6 +103,10 @@ export const CLOUD_CARDS: ConnKindCard[] = [
   { id: 'tencent-sqlserver', engine: 'sqlserver', vendor: 'tencent', name: '腾讯云 云数据库 SQL Server', cloud: true, group: 'database' },
 ]
 
+export const PROTOCOL_CARDS: ConnKindCard[] = [
+  { id: 'mqtt', name: 'MQTT', group: 'protocol' },
+]
+
 const RECENT_KEY = 'xb-recent-conn-kinds'
 
 export function engineMeta(id: DbEngine) {
@@ -122,7 +128,7 @@ export function pushRecentKind(id: string) {
 }
 
 export function allKindCards(): ConnKindCard[] {
-  return [...ENGINE_CARDS, ...SERVER_CARDS, ...CLOUD_CARDS]
+  return [...ENGINE_CARDS, ...SERVER_CARDS, ...PROTOCOL_CARDS, ...CLOUD_CARDS]
 }
 
 export function isServerCard(card: ConnKindCard) {
@@ -139,7 +145,7 @@ export interface ConnDraft {
   id: string
   engine: DbEngine
   kindId: string
-  group: 'database' | 'server'
+  group: 'database' | 'server' | 'protocol'
   sessionKind?: ServerKind
   vendor?: CloudVendor
   name: string
@@ -158,6 +164,15 @@ export interface ConnDraft {
   ssh?: import('@/utils/sshConfig').SshExtras
   tls?: import('@/api').MysqlTls
   sshTunnel?: import('@/api').DbSshTunnelConfig
+  mqtt?: MqttExtras
+}
+
+export function isMqttCard(card: ConnKindCard) {
+  return card.id === 'mqtt'
+}
+
+export function isMqttDraft(draft: ConnDraft) {
+  return draft.kindId === 'mqtt' || draft.group === 'protocol'
 }
 
 export function isServerDraft(draft: ConnDraft) {
@@ -165,6 +180,22 @@ export function isServerDraft(draft: ConnDraft) {
 }
 
 export function draftFromCard(card: ConnKindCard): ConnDraft {
+  if (card.id === 'mqtt') {
+    const mqtt = defaultMqttExtras()
+    return {
+      id: crypto.randomUUID(),
+      engine: 'mysql',
+      kindId: card.id,
+      group: 'protocol',
+      name: 'MQTT',
+      host: '127.0.0.1',
+      port: mqtt.protocol === 'mqtts' ? 8883 : 1883,
+      username: '',
+      password: '',
+      savePassword: true,
+      mqtt,
+    }
+  }
   if (isServerCard(card)) {
     const kind = card.sessionKind || 'ssh'
     const port = kind === 'telnet' ? 23 : kind === 'rdp' ? 3389 : 22
@@ -222,6 +253,17 @@ export function parseConnUri(raw: string): ConnDraft | null {
     }
     const url = new URL(text)
     const proto = url.protocol.replace(':', '').toLowerCase()
+    if (proto === 'mqtt' || proto === 'mqtts') {
+      const port = Number(url.port) || (proto === 'mqtts' ? 8883 : 1883)
+      return {
+        ...draftFromCard(PROTOCOL_CARDS[0]!),
+        host: url.hostname.replace(/^\[|\]$/g, ''),
+        port,
+        username: decodeURIComponent(url.username || ''),
+        password: decodeURIComponent(url.password || ''),
+        mqtt: defaultMqttExtras({ protocol: proto }),
+      }
+    }
     const engine: DbEngine =
       proto === 'postgresql' || proto === 'postgres'
         ? 'postgres'

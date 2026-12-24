@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { CheckmarkCircle, LinkOutline, SearchOutline, DesktopOutline, GitNetworkOutline, HardwareChipOutline, TerminalOutline } from '@vicons/ionicons5'
+import { CheckmarkCircle, LinkOutline, SearchOutline, DesktopOutline, GitNetworkOutline, HardwareChipOutline, TerminalOutline, RefreshOutline } from '@vicons/ionicons5'
 import {
   NButton,
   NCheckbox,
+  NCollapse,
+  NCollapseItem,
   NForm,
   NFormItem,
   NIcon,
@@ -19,17 +21,21 @@ import {
 } from 'naive-ui'
 import { api, type DbSshTunnelConfig } from '@/api'
 import DbEngineIcon from '@/components/DbEngineIcon.vue'
+import MqttIcon from '@/components/MqttIcon.vue'
+import { defaultMqttExtras, randomClientId, type MqttExtras } from '@/utils/mqttConfig'
 import SshConfigForm from '@/components/SshConfigForm.vue'
 import { mergeSshExtras, sshConnectFields } from '@/utils/sshConfig'
 import {
   ENGINE_CARDS,
   SERVER_CARDS,
+  PROTOCOL_CARDS,
   cardById,
   draftFromCard,
   engineMeta,
   hostLabel,
   isServerCard,
   isServerDraft,
+  isMqttDraft,
   loadRecentKinds,
   parseConnUri,
   pushRecentKind,
@@ -76,15 +82,37 @@ function matchSearch(card: ConnKindCard) {
 
 const filteredDbCards = computed(() => ENGINE_CARDS.filter(matchSearch))
 const filteredServerCards = computed(() => SERVER_CARDS.filter(matchSearch))
+const filteredProtocolCards = computed(() => PROTOCOL_CARDS.filter(matchSearch))
 
 watch(search, () => {
-  const matches = [...filteredDbCards.value, ...filteredServerCards.value]
+  const matches = [...filteredDbCards.value, ...filteredServerCards.value, ...filteredProtocolCards.value]
   if (matches.length && !matches.some(c => c.id === selectedKind.value)) selectedKind.value = matches[0]!.id
 })
 
 const serverKind = computed(() => draft.value.sessionKind || 'ssh')
 const isSshDraft = computed(() => isServerDraft(draft.value) && (serverKind.value === 'ssh' || serverKind.value === 'ssh-tunnel'))
 const sshExtras = ref(mergeSshExtras())
+const mqttExtras = ref<MqttExtras>(defaultMqttExtras())
+const isMqtt = computed(() => isMqttDraft(draft.value))
+
+const mqttProtocolSelect = computed<'mqtt' | 'mqtts'>({
+  get: () => mqttExtras.value.protocol,
+  set: (val) => {
+    const prev = mqttExtras.value.protocol
+    mqttExtras.value.protocol = val
+    if (prev !== val) {
+      if (val === 'mqtts' && (draft.value.port === 1883 || !draft.value.port)) draft.value.port = 8883
+      if (val === 'mqtt' && (draft.value.port === 8883 || !draft.value.port)) draft.value.port = 1883
+    }
+  },
+})
+
+const mqttPresetText = computed<string>({
+  get: () => mqttExtras.value.presets.join(', '),
+  set: (val) => {
+    mqttExtras.value.presets = val.split(/[,，\n]/).map((s) => s.trim()).filter(Boolean)
+  },
+})
 const dbTab = ref<'general' | 'ssh' | 'ssl' | 'http'>('general')
 
 function defaultDbSshTunnel(src?: DbSshTunnelConfig): DbSshTunnelConfig {
@@ -102,8 +130,8 @@ function defaultDbSshTunnel(src?: DbSshTunnelConfig): DbSshTunnelConfig {
 }
 
 const dbSshTunnel = ref<DbSshTunnelConfig>(defaultDbSshTunnel())
-const supportsDbSsh = computed(() => !isServerDraft(draft.value) && draft.value.engine !== 'sqlite')
-const mysqlFamily = computed(() => ['mysql', 'mariadb'].includes(draft.value.engine))
+const supportsDbSsh = computed(() => !isMqtt.value && !isServerDraft(draft.value) && draft.value.engine !== 'sqlite')
+const mysqlFamily = computed(() => !isMqtt.value && ['mysql', 'mariadb'].includes(draft.value.engine))
 const tls = ref({ ca: '', cert: '', key: '' })
 const tlsOn = ref(false)
 const proxy = ref({ enabled: false, host: '', port: 8080, username: '', password: '' })
@@ -225,6 +253,7 @@ function validateTransport(): boolean {
 
 const modalTitle = computed(() => {
   if (step.value === 1) return '新建连接'
+  if (isMqtt.value) return (props.editing ? '编辑 ' : '新建 ') + 'MQTT 连接'
   if (mysqlFamily.value) return (props.editing ? '编辑 ' : '新建 ') + engineMeta(draft.value.engine).name + ' 连接'
   if (!props.editing && props.initialKind) return '新建连接'
   if (isSshDraft.value) return props.editing ? 'SSH 配置编辑' : '新建 SSH'
@@ -250,6 +279,7 @@ watch(
       draft.value = { ...props.editing }
       selectedKind.value = props.editing.kindId || props.editing.engine
       sshExtras.value = mergeSshExtras(props.editing.ssh)
+      mqttExtras.value = defaultMqttExtras(props.editing.mqtt)
       resetTransport(props.editing)
       step.value = 2
     } else {
@@ -263,11 +293,13 @@ watch(
         selectedKind.value = preset.id
         draft.value = draftFromCard(preset)
         sshExtras.value = mergeSshExtras(draft.value.ssh)
+        mqttExtras.value = defaultMqttExtras(draft.value.mqtt)
         step.value = 2
         if (preset.sessionKind === 'serial') void loadPorts()
       } else {
         selectedKind.value = 'mysql'
         draft.value = draftFromCard(ENGINE_CARDS[0]!)
+        mqttExtras.value = defaultMqttExtras()
       }
     }
   },
@@ -281,6 +313,7 @@ function goNext() {
   const card = cardById(selectedKind.value) ?? ENGINE_CARDS[0]!
   draft.value = draftFromCard(card)
   sshExtras.value = mergeSshExtras(draft.value.ssh)
+  mqttExtras.value = defaultMqttExtras(draft.value.mqtt)
   resetTransport()
   dbTab.value = 'general'
   pushRecentKind(card.id)
@@ -307,8 +340,8 @@ function applyUri() {
   }
   resetTransport()
   draft.value = parsed
-  selectedKind.value = parsed.engine
-  pushRecentKind(parsed.engine)
+  selectedKind.value = parsed.kindId || parsed.engine
+  pushRecentKind(selectedKind.value)
   showUri.value = false
   step.value = 2
 }
@@ -356,6 +389,14 @@ async function pickSqliteFile() {
 
 async function testConnection() {
   const d = draft.value
+  if (isMqttDraft(d)) {
+    if (!d.host.trim()) {
+      message.warning('请填写主机地址')
+      return
+    }
+    message.info('MQTT 后端尚未接入，当前为前端界面预览；保存后可进入工作台体验本地模拟效果', { duration: 4200 })
+    return
+  }
   if (isServerDraft(d)) {
     if (!d.host.trim()) {
       message.warning(serverKind.value === 'serial' ? '请填写串口' : '请填写主机')
@@ -433,6 +474,22 @@ function save() {
     message.warning('请填写名称')
     return
   }
+  if (isMqttDraft(d)) {
+    if (!d.host.trim()) {
+      message.warning('请填写主机地址')
+      return
+    }
+    emit('save', {
+      ...d,
+      id: d.id || crypto.randomUUID(),
+      group: 'protocol',
+      kindId: 'mqtt',
+      port: d.port || (mqttExtras.value.protocol === 'mqtts' ? 8883 : 1883),
+      mqtt: defaultMqttExtras(mqttExtras.value),
+    })
+    emit('update:show', false)
+    return
+  }
   if (isServerDraft(d)) {
     if (!d.host.trim()) {
       message.warning(d.sessionKind === 'serial' ? '请填写串口' : '请填写主机')
@@ -484,6 +541,7 @@ const kindBlocks = computed(() => {
   }
   if (filteredDbCards.value.length) blocks.push({ title: '数据库', cards: filteredDbCards.value })
   if (filteredServerCards.value.length) blocks.push({ title: '服务器', cards: filteredServerCards.value })
+  if (filteredProtocolCards.value.length) blocks.push({ title: '物联网 / 消息协议', cards: filteredProtocolCards.value })
   return blocks
 })
 </script>
@@ -496,7 +554,7 @@ const kindBlocks = computed(() => {
     class="conn-wizard"
     size="medium"
     :style="{
-      width: step === 1 ? '712px' : isSshDraft ? '820px' : mysqlFamily ? '640px' : '560px',
+      width: step === 1 ? '712px' : isMqtt ? '620px' : isSshDraft ? '820px' : mysqlFamily ? '640px' : '560px',
       maxWidth: 'calc(100vw - 48px)',
     }"
     @update:show="emit('update:show', $event)"
@@ -522,7 +580,8 @@ const kindBlocks = computed(() => {
             @click="pickCard(card)"
             @dblclick="goNext"
           >
-            <DbEngineIcon v-if="card.engine" :engine="card.engine" :vendor="card.vendor" :size="block.recent ? 20 : 30" />
+            <MqttIcon v-if="card.id === 'mqtt'" :size="block.recent ? 20 : 30" />
+            <DbEngineIcon v-else-if="card.engine" :engine="card.engine" :vendor="card.vendor" :size="block.recent ? 20 : 30" />
             <span v-else class="server-ico" :class="card.sessionKind">
               <NIcon :size="17"><component :is="serverIcon(card.sessionKind || 'ssh')" /></NIcon>
             </span>
@@ -682,6 +741,74 @@ const kindBlocks = computed(() => {
           </NForm>
         </NTabPane>
       </NTabs>
+      <NForm v-else-if="isMqtt" label-placement="left" :label-width="96" class="mqtt-form">
+        <NFormItem label="名称">
+          <NInput v-model:value="draft.name" placeholder="如：本地 Mosquitto" />
+        </NFormItem>
+        <NFormItem label="协议版本">
+          <NRadioGroup v-model:value="mqttExtras.version">
+            <NRadio value="3.1.1">MQTT 3.1.1</NRadio>
+            <NRadio value="5.0">MQTT 5.0</NRadio>
+          </NRadioGroup>
+        </NFormItem>
+        <NFormItem label="协议类型">
+          <NSelect
+            v-model:value="mqttProtocolSelect"
+            :options="[
+              { label: 'mqtt:// (TCP)', value: 'mqtt' },
+              { label: 'mqtts:// (SSL/TLS)', value: 'mqtts' },
+            ]"
+          />
+        </NFormItem>
+        <NFormItem label="主机地址">
+          <div class="host-port-row">
+            <NInput v-model:value="draft.host" placeholder="127.0.0.1" class="host-input" />
+            <span class="port-sep">:</span>
+            <NInputNumber v-model:value="draft.port" :min="1" :max="65535" :show-button="false" class="port-input" placeholder="端口" />
+          </div>
+        </NFormItem>
+        <NFormItem label="Client ID">
+          <NInput v-model:value="mqttExtras.clientId" placeholder="xboard-随机ID">
+            <template #suffix>
+              <NButton text size="tiny" title="重新生成随机 Client ID" @click="mqttExtras.clientId = randomClientId()">
+                <template #icon><NIcon><RefreshOutline /></NIcon></template>
+              </NButton>
+            </template>
+          </NInput>
+        </NFormItem>
+        <div class="mqtt-form-tip">默认随机生成，避免多台设备使用相同 Client ID 被 Broker 互踢下线。</div>
+        <NFormItem label="用户名">
+          <NInput v-model:value="draft.username" placeholder="可选，Broker 未开启鉴权可留空" />
+        </NFormItem>
+        <NFormItem label="密码">
+          <NInput v-model:value="draft.password" type="password" show-password-on="click" placeholder="可选" />
+        </NFormItem>
+        <NFormItem label="连接选项">
+          <div class="mqtt-options-row">
+            <NCheckbox :checked="mqttExtras.protocol === 'mqtts'" @update:checked="mqttProtocolSelect = $event ? 'mqtts' : 'mqtt'">SSL / TLS</NCheckbox>
+            <NCheckbox v-model:checked="mqttExtras.cleanSession">Clean Session</NCheckbox>
+          </div>
+        </NFormItem>
+        <NFormItem label="KeepAlive">
+          <div class="host-row">
+            <NInputNumber v-model:value="mqttExtras.keepAlive" :min="5" :max="86400" style="width: 140px" />
+            <span class="mqtt-unit">秒（心跳间隔）</span>
+          </div>
+        </NFormItem>
+        <NCollapse arrow-placement="right">
+          <NCollapseItem title="高级选项（默认订阅、默认 QoS）" name="adv">
+            <NForm label-placement="left" :label-width="84" size="small">
+              <NFormItem label="默认订阅">
+                <NInput v-model:value="mqttPresetText" placeholder="多个主题用逗号分隔，如 #, devices/+/status" />
+              </NFormItem>
+              <NFormItem label="默认 QoS">
+                <NSelect v-model:value="mqttExtras.defaultQos" :options="[{ label: 'QoS 0（最多一次）', value: 0 }, { label: 'QoS 1（至少一次）', value: 1 }, { label: 'QoS 2（恰好一次）', value: 2 }]" />
+              </NFormItem>
+              <div class="mqtt-form-tip">遗嘱消息（Last Will）与自定义 CA 证书将在接入后端连接时开放配置。</div>
+            </NForm>
+          </NCollapseItem>
+        </NCollapse>
+      </NForm>
       <NForm v-else label-placement="left" :label-width="sqliteHint ? 92 : 80">
         <NFormItem v-if="!isSshDraft" :label="sqliteHint ? '连接名称' : '名称'">
           <NInput v-model:value="draft.name" />
@@ -915,4 +1042,23 @@ const kindBlocks = computed(() => {
 .db-tabs { min-height: 308px; }
 
 
+.mqtt-form-tip {
+  margin: -8px 0 10px 96px;
+  font-size: 12px;
+  color: var(--xb-text-muted);
+  line-height: 1.5;
+}
+.mqtt-form .n-collapse .mqtt-form-tip {
+  margin: 4px 0 4px 84px;
+}
+.mqtt-options-row {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.mqtt-unit {
+  margin-left: 10px;
+  font-size: 12px;
+  color: var(--xb-text-muted);
+}
 </style>

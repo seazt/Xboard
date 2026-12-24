@@ -17,6 +17,7 @@ export type ProfileType =
   | 'telnet'
   | 'serial'
   | 'ssh-tunnel'
+  | 'mqtt'
   | 'rdp'
 export type ThemeMode = 'light' | 'dark' | 'system'
 export type HomeViewMode = 'zen' | 'pro'

@@ -1,20 +1,44 @@
 <script setup lang="ts">
 defineOptions({ name: 'HomeView' })
 
-import { computed, defineAsyncComponent, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch, type VNode } from 'vue'
+import { computed, defineAsyncComponent, h, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NIcon, NInput, NModal, useDialog, useMessage, type DropdownOption } from 'naive-ui'
-import { AddOutline, DesktopOutline, SearchOutline } from '@vicons/ionicons5'
+import {
+  NButton,
+  NDropdown,
+  NIcon,
+  NInput,
+  NModal,
+  NTag,
+  NTooltip,
+  useDialog,
+  useMessage,
+  type DropdownOption,
+} from 'naive-ui'
+import {
+  AddOutline,
+  ChevronDownOutline,
+  CloseOutline,
+  DesktopOutline,
+  SearchOutline,
+  Star,
+  StarOutline,
+} from '@vicons/ionicons5'
 import { api, cloudListAds, cloudTrackAdClick, type CloudAd, type MysqlCfg, type QueryResult } from '@/api'
 import { isWriteSql } from '@/utils/extractSql'
 import { recordsFromQuery } from '@/utils/exportResult'
 import { withTimeout } from '@/utils/timeout'
 import HomeAssistant from '@/components/HomeAssistant.vue'
 import DbEngineIcon from '@/components/DbEngineIcon.vue'
+import MqttIcon from '@/components/MqttIcon.vue'
 import { menuIcon } from '@/components/icons/lucideIcons'
 import type { AiChipItem, AiDomain } from '@/components/SqlAiChat.vue'
 import { isQuotaLimitError, useSessionsStore } from '@/stores/sessions'
-import { engineMeta, isMysqlFamily, isServerDraft, systemDatabaseNames, type ConnDraft, type DbEngine, type ServerKind } from '@/utils/connectionKinds'
+import { ENV_COLOR_PRESETS, useConnOrganizerStore, type ConnFilterKey, type ConnSortMode } from '@/stores/connOrganizer'
+import { buildConnList, FILTER_OPTIONS, organizeConnGroups, type ConnGroup, type ConnListItem } from '@/utils/connListModel'
+import { engineMeta, isMysqlFamily, isMqttDraft, isServerDraft, systemDatabaseNames, type ConnDraft, type DbEngine, type ServerKind } from '@/utils/connectionKinds'
+import { defaultMqttExtras } from '@/utils/mqttConfig'
+import { useMqttSessionsStore } from '@/stores/mqttSessions'
 import { mergeSshExtras, sshTagIconStyle } from '@/utils/sshConfig'
 
 const SqlAiChat = defineAsyncComponent(() => import('@/components/SqlAiChat.vue'))
@@ -24,6 +48,7 @@ const router = useRouter()
 const message = useMessage()
 const dialog = useDialog()
 const sessions = useSessionsStore()
+const organizer = useConnOrganizerStore()
 const search = ref('')
 const showWizard = ref(false)
 const wizardEditing = ref<ConnDraft | null>(null)
@@ -75,16 +100,7 @@ const LEFT_MAX = 560
 let leftMove: ((e: MouseEvent) => void) | null = null
 let leftUp: (() => void) | null = null
 
-type HomeConn = {
-  id: string
-  name: string
-  subtitle: string
-  kind: 'db' | 'ssh'
-  engine?: DbEngine
-  sshKind?: string
-  connected: boolean
-  color?: string
-}
+type HomeConn = ConnListItem
 
 const sshKindLabel: Record<string, string> = {
   ssh: 'SSH',
@@ -94,56 +110,40 @@ const sshKindLabel: Record<string, string> = {
   serial: '串口',
 }
 
-const connections = computed<HomeConn[]>(() => {
-  return [
-    ...sessions.mysqlProfiles.map((p) => ({
-      id: p.id,
-      name: p.name,
-      subtitle: `${p.host}:${p.port}`,
-      kind: 'db' as const,
-      engine: (p.engine || 'mysql') as DbEngine,
-      connected: sessions.isMysqlConnected(p.id),
-    })),
-    ...sessions.extraProfiles.map((p) => ({
-      id: p.id,
-      name: p.name,
-      subtitle: p.engine === 'sqlite' ? p.host || p.database || '本地文件' : `${p.host}:${p.port}`,
-      kind: 'db' as const,
-      engine: p.engine,
-      connected: sessions.isMysqlConnected(p.id),
-    })),
-    ...sessions.redisProfiles.map((p) => ({
-      id: p.id,
-      name: p.name,
-      subtitle: `${p.host}:${p.port}`,
-      kind: 'db' as const,
-      engine: 'redis' as const,
-      connected: sessions.isRedisConnected(p.id),
-    })),
-    ...sessions.ftpProfiles.map((p) => ({
-      id: p.id,
-      name: p.name,
-      subtitle: p.kind === 'serial' ? `COM · ${p.baud || 115200}` : `${p.host}:${p.port}`,
-      kind: 'ssh' as const,
-      sshKind: p.kind || 'ssh',
-      connected: sessions.isFtpConnected(p.id),
-      color: p.color,
-    })),
-  ]
-})
+const connections = computed<HomeConn[]>(() => buildConnList(sessions))
 
 const onlineCount = computed(() => connections.value.filter(item => item.connected).length)
-const visibleConnections = computed(() => {
-  const rows = connections.value
-  const q = search.value.trim().toLowerCase()
-  if (!q) return rows
-  return rows.filter(
-    (item) =>
-      item.name.toLowerCase().includes(q) ||
-      item.subtitle.toLowerCase().includes(q) ||
-      (item.engine || item.sshKind || '').includes(q),
-  )
+const activeFilter = ref<ConnFilterKey>('all')
+const filterCounts = computed<Record<ConnFilterKey, number>>(() => {
+  const counts: Record<ConnFilterKey, number> = { all: connections.value.length, server: 0, database: 0, mqtt: 0, redis: 0, serial: 0 }
+  for (const item of connections.value) counts[item.category] += 1
+  return counts
 })
+const connGroups = computed(() => organizeConnGroups(connections.value, activeFilter.value, search.value, organizer))
+const hasVisibleConns = computed(() => connGroups.value.some((g) => g.items.length > 0))
+
+function isGroupCollapsed(groupKey: string) {
+  return !search.value.trim() && organizer.collapsedSet.has(groupKey)
+}
+
+function groupPreviewText(group: ConnGroup) {
+  return group.items.slice(0, 2).map((item) => item.name).join('、')
+}
+
+const sortMenuOptions = [
+  { label: '最近使用', key: 'recent' },
+  { label: '名称排序', key: 'name' },
+  { label: '默认顺序', key: 'default' },
+]
+const sortModeLabel = computed(() => {
+  if (organizer.sortMode === 'name') return '名称排序'
+  if (organizer.sortMode === 'default') return '默认顺序'
+  return '最近使用'
+})
+
+function onSortSelect(key: string | number) {
+  if (key === 'recent' || key === 'name' || key === 'default') organizer.sortMode = key as ConnSortMode
+}
 
 const selectedConn = computed(() => connections.value.find((c) => c.id === selectedId.value) ?? null)
 
@@ -580,15 +580,18 @@ watch(
   { immediate: true },
 )
 
+const mqttSessionsStore = useMqttSessionsStore()
+
 function enterWorkspace(item: HomeConn) {
+  organizer.touchLastUsed(item.id)
+  if (item.kind === 'mqtt') {
+    mqttSessionsStore.openSession(item.id)
+    router.push({ name: 'mqtt' })
+    return
+  }
   sessions.requestOpen(item.id)
   if (item.kind === 'ssh') router.push({ name: 'ftp' })
   else router.push({ name: 'database' })
-}
-
-function asMenuNode(fn: unknown) {
-  if (typeof fn !== 'function') return null
-  return { render: () => (fn as () => VNode)() }
 }
 
 function closeCtxMenu() {
@@ -597,25 +600,58 @@ function closeCtxMenu() {
 
 function openConnContext(e: MouseEvent, item: HomeConn) {
   selectConn(item)
-  const x = Math.max(8, Math.min(e.clientX, window.innerWidth - 220))
-  const y = Math.max(8, Math.min(e.clientY, window.innerHeight - 320))
+  const x = Math.max(8, Math.min(e.clientX, window.innerWidth - 230))
+  const y = Math.max(8, Math.min(e.clientY, window.innerHeight - 470))
   ctxMenu.value = { show: true, x, y, id: item.id }
 }
+
+const groupModal = ref({ show: false, name: '', targetId: '' })
+const groupSuggestions = ['生产环境', '测试环境', '预发环境', '本地开发', '个人设备']
 
 const ctxMenuOptions = computed<DropdownOption[]>(() => {
   const item = connections.value.find((c) => c.id === ctxMenu.value.id)
   if (!item) return []
   const mysqlLike = item.kind === 'db' && item.engine && item.engine !== 'redis' && item.engine !== 'sqlite'
+  const currentGroup = organizer.groupNameOf(item.id)
+  const currentEnv = organizer.envColorById[item.id] || ''
+  const groupChildren: DropdownOption[] = [
+    { label: `按类型自动分组${!currentGroup ? '（当前）' : ''}`, key: 'group::auto', icon: menuIcon('list-filter') },
+  ]
+  for (const name of organizer.customGroups) {
+    groupChildren.push({
+      label: `${name}${currentGroup === name ? '（当前）' : ''}`,
+      key: `group-set:${encodeURIComponent(name)}`,
+      icon: menuIcon('folder'),
+    })
+  }
+  groupChildren.push({ type: 'divider', key: 'group-div' })
+  groupChildren.push({ label: '新建分组…', key: 'group-create', icon: menuIcon('folder-plus') })
+
+  const envChildren: DropdownOption[] = ENV_COLOR_PRESETS.map((p) => ({
+    label: `${p.label}${currentEnv === p.key ? '（当前）' : ''}`,
+    key: `env:${p.key}`,
+    icon: () => h('span', {
+      style: {
+        display: 'inline-block', width: '10px', height: '10px', borderRadius: '50%', background: p.color,
+      },
+    }),
+  }))
+  envChildren.push({ label: `无颜色标记${!currentEnv ? '（当前）' : ''}`, key: 'env:', icon: menuIcon('eraser') })
+
   return [
     { label: '打开连接', key: 'open', icon: menuIcon('zap') },
     { label: '关闭连接', key: 'close', icon: menuIcon('unplug'), disabled: !item.connected },
     { type: 'divider', key: 'd-1' },
     { label: '查看', key: 'view', icon: menuIcon('eye') },
     { label: '编辑', key: 'edit', icon: menuIcon('settings-2') },
-    { label: '刷新', key: 'refresh', icon: menuIcon('refresh-cw'), disabled: !item.connected },
+    { label: '刷新', key: 'refresh', icon: menuIcon('refresh-cw'), disabled: !item.connected || item.kind === 'mqtt' },
     ...(mysqlLike
       ? [{ label: '新建查询', key: 'new-query', icon: menuIcon('file-plus-2') }]
       : []),
+    { type: 'divider', key: 'd-1b' },
+    { label: organizer.isPinned(item.id) ? '取消置顶' : '置顶连接', key: 'pin', icon: menuIcon('star') },
+    { label: '移动到分组', key: 'move-group', icon: menuIcon('folder'), children: groupChildren },
+    { label: '环境标记颜色', key: 'env-color', icon: menuIcon('layers'), children: envChildren },
     { type: 'divider', key: 'd-2' },
     { label: '复制连接名', key: 'copy-name', icon: menuIcon('clipboard') },
     { label: '复制地址', key: 'copy-host', icon: menuIcon('copy') },
@@ -634,6 +670,22 @@ async function copyText(text: string, ok: string) {
 }
 
 function openView(item: HomeConn) {
+  if (item.kind === 'mqtt') {
+    const p = sessions.getMqttProfile(item.id)
+    if (!p) return
+    connView.value = {
+      show: true,
+      id: item.id,
+      name: p.name,
+      engine: 'MQTT',
+      host: p.host,
+      port: String(p.port),
+      username: p.username || '',
+      database: '',
+      connected: item.connected,
+    }
+    return
+  }
   if (item.kind === 'ssh') {
     const profile = sessions.getProfile('ftp', item.id)
     connView.value = {
@@ -671,6 +723,25 @@ function openCreate() {
 }
 
 function openEdit(item: HomeConn) {
+  if (item.kind === 'mqtt') {
+    const p = sessions.getMqttProfile(item.id)
+    if (!p) return
+    wizardEditing.value = {
+      id: p.id,
+      engine: 'mysql',
+      kindId: 'mqtt',
+      group: 'protocol',
+      name: p.name,
+      host: p.host,
+      port: p.port,
+      username: p.username,
+      password: p.password,
+      savePassword: true,
+      mqtt: { ...defaultMqttExtras(p.mqtt) },
+    }
+    showWizard.value = true
+    return
+  }
   if (item.kind === 'ssh') {
     const profile = sessions.getProfile('ftp', item.id)
     if (!profile) return
@@ -758,6 +829,11 @@ function editFromView() {
 
 async function closeConn(item: HomeConn) {
   sessions.clearPendingOpen(item.id)
+  if (item.kind === 'mqtt') {
+    mqttSessionsStore.disconnectSession(item.id)
+    message.success('已断开 MQTT 模拟连接')
+    return
+  }
   if (item.kind === 'ssh') {
     const tab = sessions.ftpTabs.find((t) => t.profileId === item.id)
     if (tab) {
@@ -776,6 +852,12 @@ async function closeConn(item: HomeConn) {
 }
 
 async function removeConn(item: HomeConn) {
+  if (item.kind === 'mqtt') {
+    mqttSessionsStore.closeSession(item.id)
+    await sessions.removeMqttProfile(item.id)
+    message.success('已删除 MQTT 连接')
+    return
+  }
   if (item.connected) await closeConn(item)
   if (item.kind === 'ssh') await sessions.removeProfile('ftp', item.id)
   else if (item.engine === 'redis') await sessions.removeRedisProfile(item.id)
@@ -787,20 +869,31 @@ async function removeConn(item: HomeConn) {
   }
 }
 
-function pickCtxItem(opt: DropdownOption) {
-  if (opt.disabled || opt.type === 'divider' || !opt.key) return
+function handleCtxSelect(key: string | number) {
   const item = connections.value.find((c) => c.id === ctxMenu.value.id)
   closeCtxMenu()
   if (!item) return
-  const key = String(opt.key)
-  if (key === 'open' || key === 'new-query') enterWorkspace(item)
-  else if (key === 'close') void closeConn(item)
-  else if (key === 'view') openView(item)
-  else if (key === 'edit') openEdit(item)
-  else if (key === 'refresh') void loadHomeSchema(item)
-  else if (key === 'copy-name') void copyText(item.name, '已复制连接名')
-  else if (key === 'copy-host') void copyText(item.subtitle, '已复制地址')
-  else if (key === 'remove') {
+  const k = String(key)
+  if (k === 'open' || k === 'new-query') enterWorkspace(item)
+  else if (k === 'close') void closeConn(item)
+  else if (k === 'view') openView(item)
+  else if (k === 'edit') openEdit(item)
+  else if (k === 'refresh') void loadHomeSchema(item)
+  else if (k === 'pin') organizer.togglePin(item.id)
+  else if (k === 'copy-name') void copyText(item.name, '已复制连接名')
+  else if (k === 'copy-host') void copyText(item.subtitle, '已复制地址')
+  else if (k === 'group::auto') {
+    organizer.setGroup(item.id, '')
+    message.info('已恢复为按类型自动分组', { duration: 1500 })
+  } else if (k.startsWith('group-set:')) {
+    const name = decodeURIComponent(k.slice('group-set:'.length))
+    organizer.setGroup(item.id, name)
+    message.success(`已移动到「${name}」`, { duration: 1500 })
+  } else if (k === 'group-create') {
+    groupModal.value = { show: true, name: '', targetId: item.id }
+  } else if (k.startsWith('env:')) {
+    organizer.setEnvColor(item.id, k.slice('env:'.length))
+  } else if (k === 'remove') {
     dialog.warning({
       title: '删除连接',
       content: `确定删除「${item.name}」？此操作不可恢复。`,
@@ -809,6 +902,27 @@ function pickCtxItem(opt: DropdownOption) {
       onPositiveClick: () => removeConn(item),
     })
   }
+}
+
+function confirmCreateGroup() {
+  const name = organizer.addCustomGroup(groupModal.value.name)
+  if (!name) return
+  organizer.setGroup(groupModal.value.targetId, name)
+  groupModal.value.show = false
+  message.success(`已移动到「${name}」`, { duration: 1500 })
+}
+
+function confirmRemoveGroup(group: ConnGroup) {
+  dialog.warning({
+    title: '删除分组',
+    content: `确定删除分组「${group.label}」？里面的连接会回到按类型自动分组，连接本身不会被删除。`,
+    positiveText: '删除分组',
+    negativeText: '取消',
+    onPositiveClick: () => {
+      organizer.removeCustomGroup(group.label)
+      message.success('已删除分组', { duration: 1500 })
+    },
+  })
 }
 
 function stopLeftResize() {
@@ -843,6 +957,22 @@ function startLeftResize(e: MouseEvent) {
 
 async function saveWizard(draft: ConnDraft) {
   try {
+    if (isMqttDraft(draft)) {
+      const mqttCfg = draft.mqtt || defaultMqttExtras()
+      await sessions.saveMqttProfileFromView({
+        id: draft.id,
+        name: draft.name,
+        host: draft.host.trim(),
+        port: draft.port || (mqttCfg.protocol === 'mqtts' ? 8883 : 1883),
+        username: draft.username || '',
+        password: draft.password || '',
+        mqtt: mqttCfg,
+      })
+      showWizard.value = false
+      wizardEditing.value = null
+      message.success('已保存 MQTT 连接')
+      return
+    }
     if (isServerDraft(draft)) {
       await sessions.saveProfileFromView('ftp', {
         id: draft.id,
@@ -1033,47 +1163,145 @@ onUnmounted(() => {
         </NButton>
       </header>
 
-      <NInput v-model:value="search" size="small" clearable placeholder="搜索名称、地址或类型" class="home-search">
+      <NInput v-model:value="search" size="small" clearable placeholder="搜索名称、IP、类型或分组" class="home-search">
         <template #prefix>
           <NIcon :size="16"><SearchOutline /></NIcon>
         </template>
+        <template #suffix>
+          <button type="button" class="ctrl-k-badge" title="全局快速搜索连接 (Ctrl + K)" @click="organizer.openQuickSwitch()">
+            Ctrl K
+          </button>
+        </template>
       </NInput>
 
-      <div v-if="connections.length" class="summary">
-        <span><i class="conn-dot" :class="{ on: onlineCount }" />已连接 {{ onlineCount }}</span>
-        <span>双击进入工作台</span>
-      </div>
-      <div v-if="visibleConnections.length" class="conn-list">
-        <button
-          v-for="item in visibleConnections"
-          :key="item.id"
-          type="button"
-          class="conn-card"
-          :class="{ active: selectedId === item.id }"
-          :aria-pressed="selectedId === item.id"
-          :title="item.name + ' · ' + item.subtitle + (item.connected ? ' · 已连接' : ' · 未连接')"
-          @click="selectConn(item)"
-          @dblclick="enterWorkspace(item)"
-          @contextmenu.prevent.stop="openConnContext($event, item)"
+      <div class="filter-chips">
+        <NTag
+          v-for="opt in FILTER_OPTIONS"
+          :key="opt.key"
+          size="small"
+          :bordered="false"
+          :checkable="true"
+          :checked="activeFilter === opt.key"
+          class="filter-chip"
+          @update:checked="(v: boolean) => { if (v) activeFilter = opt.key }"
         >
-          <span class="conn-icon">
-            <DbEngineIcon v-if="item.engine" :engine="item.engine" :size="28" />
-            <span v-else class="ssh-ico" :style="sshTagIconStyle(item.color)">
-              <NIcon :size="18"><DesktopOutline /></NIcon>
-            </span>
-            <span class="conn-dot" :class="{ on: item.connected }" />
-          </span>
-          <div class="conn-meta">
-            <div class="conn-name">{{ item.name }}</div>
-            <div class="conn-sub">{{ item.subtitle }}</div>
+          {{ opt.label }} {{ filterCounts[opt.key] }}
+        </NTag>
+      </div>
+
+      <div v-if="connections.length" class="summary">
+        <span class="summary-online"><i class="conn-dot" :class="{ on: onlineCount }" />已连接 {{ onlineCount }}</span>
+        <NDropdown
+          trigger="click"
+          placement="bottom-end"
+          to="body"
+          :options="sortMenuOptions"
+          @select="onSortSelect"
+        >
+          <button type="button" class="sort-btn" title="切换连接排序方式（双击卡片可直接进入工作台）">
+            {{ sortModeLabel }}
+            <NIcon :size="12"><ChevronDownOutline /></NIcon>
+          </button>
+        </NDropdown>
+      </div>
+
+      <div v-if="hasVisibleConns" class="conn-list">
+        <div v-for="group in connGroups" :key="group.key" class="conn-group">
+          <div
+            class="group-head"
+            role="button"
+            tabindex="0"
+            @click="organizer.toggleGroupCollapsed(group.key)"
+            @keydown.enter.prevent="organizer.toggleGroupCollapsed(group.key)"
+          >
+            <div class="group-left">
+              <NIcon size="13" class="group-chevron" :class="{ collapsed: isGroupCollapsed(group.key) }">
+                <ChevronDownOutline />
+              </NIcon>
+              <span class="group-name" :title="group.label">{{ group.label }}</span>
+              <span class="group-num">{{ group.items.length }}</span>
+              <span v-if="isGroupCollapsed(group.key)" class="group-preview" :title="group.items.map((i) => i.name).join('、')">
+                {{ groupPreviewText(group) }}
+              </span>
+            </div>
+            <div class="group-right">
+              <span v-if="group.onlineCount" class="group-online">
+                <i class="conn-dot on" />{{ group.onlineCount }} 在线
+              </span>
+              <span
+                v-if="group.custom && !search.trim()"
+                class="group-remove"
+                title="删除该分组（连接回到自动分组）"
+                @click.stop="confirmRemoveGroup(group)"
+              >
+                <NIcon size="13"><CloseOutline /></NIcon>
+              </span>
+            </div>
           </div>
-          <span class="conn-kind">
-            {{ item.engine ? engineMeta(item.engine).name : sshKindLabel[item.sshKind || 'ssh'] }}
-          </span>
-        </button>
+
+          <div v-if="!isGroupCollapsed(group.key)" class="group-cards">
+            <button
+              v-for="item in group.items"
+              :key="item.id"
+              type="button"
+              class="conn-card"
+              :class="{ active: selectedId === item.id }"
+              :aria-pressed="selectedId === item.id"
+              :title="item.name + ' · ' + item.subtitle + (item.connected ? ' · 已连接' : ' · 未连接')"
+              @click="selectConn(item)"
+              @dblclick="enterWorkspace(item)"
+              @contextmenu.prevent.stop="openConnContext($event, item)"
+            >
+              <NTooltip
+                v-if="organizer.envColorPresetOf(item.id)"
+                placement="right"
+                to="body"
+                trigger="hover"
+              >
+                <template #trigger>
+                  <span
+                    class="conn-env-bar"
+                    :style="{ background: organizer.envColorPresetOf(item.id)!.color }"
+                  />
+                </template>
+                {{ organizer.envColorPresetOf(item.id)!.label }}
+              </NTooltip>
+              <span class="conn-icon">
+                <MqttIcon v-if="item.kind === 'mqtt'" :size="28" />
+                <DbEngineIcon v-else-if="item.engine" :engine="item.engine" :size="28" />
+                <span v-else class="ssh-ico" :style="sshTagIconStyle(item.color)">
+                  <NIcon :size="18"><DesktopOutline /></NIcon>
+                </span>
+                <span class="conn-dot" :class="{ on: item.connected }" />
+              </span>
+              <div class="conn-meta">
+                <div class="conn-name">{{ item.name }}</div>
+                <div class="conn-sub">{{ item.subtitle }}</div>
+              </div>
+              <NTooltip placement="top" to="body" trigger="hover">
+                <template #trigger>
+                  <span
+                    class="conn-star"
+                    :class="{ on: organizer.isPinned(item.id) }"
+                    role="button"
+                    @click.stop="organizer.togglePin(item.id)"
+                    @dblclick.stop
+                  >
+                    <NIcon size="14">
+                      <Star v-if="organizer.isPinned(item.id)" />
+                      <StarOutline v-else />
+                    </NIcon>
+                  </span>
+                </template>
+                {{ organizer.isPinned(item.id) ? '取消置顶' : '置顶连接' }}
+              </NTooltip>
+              <span class="conn-kind">{{ item.kindLabel }}</span>
+            </button>
+          </div>
+        </div>
       </div>
       <div v-else class="conn-empty">
-        {{ search.trim() ? '没有匹配的连接' : '还没有连接，点击右上角新建' }}
+        {{ search.trim() || activeFilter !== 'all' ? '没有匹配的连接' : '还没有连接，点击右上角新建' }}
       </div>
 
       <div
@@ -1173,24 +1401,59 @@ onUnmounted(() => {
       </template>
     </NModal>
 
-    <Teleport to="body">
-      <div v-if="ctxMenu.show" class="xb-ctx-layer" @mousedown.self="closeCtxMenu" @contextmenu.self.prevent="closeCtxMenu">
-        <div class="xb-ctx-menu" :style="{ left: `${ctxMenu.x}px`, top: `${ctxMenu.y}px` }" @mousedown.stop @contextmenu.prevent>
-          <template v-for="(opt, index) in ctxMenuOptions" :key="String(opt.key ?? index)">
-            <div v-if="opt.type === 'divider'" class="xb-ctx-sep" />
-            <div
-              v-else
-              class="xb-ctx-item"
-              :class="{ disabled: opt.disabled, danger: opt.key === 'remove' }"
-              @click="pickCtxItem(opt)"
-            >
-              <component :is="asMenuNode(opt.icon)" v-if="typeof opt.icon === 'function'" />
-              <span>{{ opt.label }}</span>
-            </div>
-          </template>
+    <NDropdown
+      :show="ctxMenu.show"
+      :x="ctxMenu.x"
+      :y="ctxMenu.y"
+      trigger="manual"
+      placement="bottom-start"
+      to="body"
+      :options="ctxMenuOptions"
+      :scrollable="true"
+      @select="handleCtxSelect"
+      @clickoutside="closeCtxMenu"
+      @update:show="(v: boolean) => { if (!v) closeCtxMenu() }"
+    />
+
+    <NModal
+      v-model:show="groupModal.show"
+      preset="card"
+      title="新建分组"
+      style="width: 400px"
+      :to="'body'"
+    >
+      <div class="group-modal-body">
+        <NInput
+          v-model:value="groupModal.name"
+          placeholder="输入分组名称，如：生产环境"
+          maxlength="30"
+          clearable
+          autofocus
+          @keyup.enter="confirmCreateGroup"
+        />
+        <div class="group-suggest">
+          <span class="group-suggest-label">快速选择：</span>
+          <NTag
+            v-for="s in groupSuggestions"
+            :key="s"
+            size="small"
+            class="suggest-tag"
+            @click="groupModal.name = s"
+          >
+            {{ s }}
+          </NTag>
         </div>
+        <p class="group-modal-hint">分组信息保存在本机；连接本身仍按原有账号云同步规则同步。</p>
       </div>
-    </Teleport>
+      <template #footer>
+        <div style="display: flex; justify-content: flex-end; gap: 8px;">
+          <NButton size="small" @click="groupModal.show = false">取消</NButton>
+          <NButton size="small" type="primary" :disabled="!groupModal.name.trim()" @click="confirmCreateGroup">
+            创建并移入
+          </NButton>
+        </div>
+      </template>
+    </NModal>
   </div>
 </template>
 
@@ -1321,8 +1584,112 @@ onUnmounted(() => {
   color: var(--xb-primary);
   background: var(--xb-primary-soft);
 }
-.summary { margin: 14px 5px 8px; font-size: 12px; color: var(--xb-text-secondary); }
+.summary { margin: 8px 4px 8px; font-size: 12px; color: var(--xb-text-secondary); }
+.summary-online { gap: 6px !important; }
 .home-search { flex-shrink: 0; }
+
+.ctrl-k-badge {
+  font-size: 10.5px;
+  line-height: 1.5;
+  padding: 0 5px;
+  border-radius: 4px;
+  border: 1px solid var(--xb-border, #dfe3ea);
+  background: var(--xb-surface-inset, rgba(128,128,128,0.06));
+  color: var(--xb-text-muted);
+  cursor: pointer;
+}
+.ctrl-k-badge:hover { color: var(--xb-primary); border-color: var(--xb-primary-border, var(--xb-primary)); }
+
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  flex-shrink: 0;
+}
+.filter-chip { font-size: 12px; }
+
+.sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border: none;
+  border-radius: 5px;
+  background: var(--xb-primary-soft, rgba(91, 61, 245, 0.08));
+  color: var(--xb-primary);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+.sort-btn:hover { filter: brightness(0.97); }
+
+.conn-group { display: flex; flex-direction: column; margin-bottom: 6px; flex-shrink: 0; }
+.group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 6px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--xb-text-secondary);
+  cursor: pointer;
+  user-select: none;
+  outline: none;
+}
+.group-head:hover { background: var(--xb-surface-hover, rgba(128, 128, 128, 0.07)); }
+.group-left, .group-right { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.group-chevron { transition: transform 0.15s ease; flex-shrink: 0; }
+.group-chevron.collapsed { transform: rotate(-90deg); }
+.group-name { font-weight: 600; color: var(--xb-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+.group-num { font-size: 11px; color: var(--xb-text-muted); flex-shrink: 0; }
+.group-preview { font-size: 11px; color: var(--xb-text-muted); opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.group-online { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; color: #10b981; flex-shrink: 0; }
+.group-remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--xb-text-muted);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+.group-head:hover .group-remove { opacity: 1; }
+.group-remove:hover { color: #d03050; background: rgba(208, 48, 80, 0.1); }
+
+.group-cards { display: flex; flex-direction: column; gap: 4px; margin-top: 2px; padding-left: 8px; }
+
+.conn-env-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  z-index: 1;
+}
+
+.conn-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  color: var(--xb-text-muted);
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+.conn-card:hover .conn-star { opacity: 0.85; }
+.conn-star.on, .conn-card:hover .conn-star.on { opacity: 1; color: #f59e0b; }
+.conn-star:hover { color: #f59e0b !important; opacity: 1 !important; }
+
+.group-modal-body { display: flex; flex-direction: column; gap: 12px; }
+.group-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.group-suggest-label { font-size: 12px; color: var(--xb-text-secondary); margin-right: 2px; }
+.suggest-tag { cursor: pointer; }
+.group-modal-hint { margin: 0; font-size: 12px; color: var(--xb-text-muted); line-height: 1.5; }
 
 .conn-list {
   flex: 1 1 0;
@@ -1335,6 +1702,8 @@ onUnmounted(() => {
 }
 
 .conn-card {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: center;
   gap: 10px;

@@ -9,6 +9,7 @@ import {
   FlashOutline,
   FlaskOutline,
   HomeOutline,
+  RadioOutline,
   ServerOutline,
   SettingsOutline,
 } from '@vicons/ionicons5'
@@ -24,6 +25,7 @@ import {
 import { useSettingsStore } from '@/stores/settings'
 import { useAiDrawerStore } from '@/stores/aiDrawer'
 import AccountDock from '@/components/AccountDock.vue'
+import ConnQuickSwitch from '@/components/ConnQuickSwitch.vue'
 import AiSparklesIcon from '@/components/icons/AiSparklesIcon.vue'
 import { lucideIcon } from '@/components/icons/lucideIcons'
 import { prefetchNav } from '@/router'
@@ -48,12 +50,13 @@ const maximized = ref(false)
 let unlistenResize: (() => void) | undefined
 const isTopMenu = computed(() => settingsStore.settings.menu_layout === 'top')
 
-const keepAliveViews = 'HomeView,DatabaseView,RedisView,FtpView,ApiView,SoftwareView,TunnelView,NotesView,ToolboxView,SettingsView'
+const keepAliveViews = 'HomeView,DatabaseView,RedisView,FtpView,MqttView,ApiView,SoftwareView,TunnelView,NotesView,ToolboxView,SettingsView'
 
 const navItems = [
   { label: '首页', key: 'home', icon: HomeOutline },
-  { label: '开发', key: 'database', icon: ServerOutline },
   { label: '运维', key: 'ftp', icon: DesktopOutline },
+  { label: '开发', key: 'database', icon: ServerOutline },
+  { label: 'MQTT', key: 'mqtt', icon: RadioOutline },
   { label: '测试', key: 'api', icon: FlaskOutline },
   { label: '软件服务', key: 'software', icon: CubeOutline },
   { label: '工具箱', key: 'tools', icon: ConstructOutline },
@@ -609,6 +612,7 @@ function startAiResize(e: MouseEvent) {
     </div>
   </footer>
   <div v-if="railTip" class="rail-tip" :style="railTipStyle">{{ railTip }}</div>
+  <ConnQuickSwitch />
   </div>
 </template>
 

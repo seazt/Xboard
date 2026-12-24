@@ -7,6 +7,7 @@ import HomeView from '@/views/HomeView.vue'
 const loadDatabase = () => import('@/views/DatabaseView.vue')
 const loadRedis = () => import('@/views/RedisView.vue')
 const loadFtp = () => import('@/views/FtpView.vue')
+const loadMqtt = () => import('@/views/MqttView.vue')
 const loadApi = () => import('@/views/ApiView.vue')
 const loadSoftware = () => import('@/views/SoftwareView.vue')
 const loadTunnel = () => import('@/views/TunnelView.vue')
@@ -19,6 +20,7 @@ const NAV_LOADERS: Record<string, () => Promise<unknown>> = {
   database: loadDatabase,
   redis: loadRedis,
   ftp: loadFtp,
+  mqtt: loadMqtt,
   api: loadApi,
   software: loadSoftware,
   tunnel: loadTunnel,
@@ -66,6 +68,11 @@ const routes: RouteRecordRaw[] = [
         path: 'ftp',
         name: 'ftp',
         component: loadFtp,
+      },
+      {
+        path: 'mqtt',
+        name: 'mqtt',
+        component: loadMqtt,
       },
       {
         path: 'api',

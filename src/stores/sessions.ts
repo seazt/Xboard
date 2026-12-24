@@ -12,6 +12,7 @@ import {
 import { useCloudStore } from '@/stores/cloud'
 import type { DbEngine } from '@/utils/connectionKinds'
 import { mergeSshExtras, type SshExtras } from '@/utils/sshConfig'
+import { decodeMqttExtras, encodeMqttExtras, toMqttProfile, type MqttProfile } from '@/utils/mqttConfig'
 
 export class QuotaLimitError extends Error {
   category: 'dev' | 'ops'
@@ -255,7 +256,7 @@ function toRedisProfile(p: ConnectionProfile): RedisProfile {
 }
 
 function toConnectionProfile(
-  profile: FtpProfile | MysqlProfile | RedisProfile | ExtraProfile,
+  profile: FtpProfile | MysqlProfile | RedisProfile | ExtraProfile | MqttProfile,
   type: ProfileType,
 ): ConnectionProfile {
   const isRedis = type === 'redis'
@@ -286,13 +287,15 @@ function toConnectionProfile(
           proxy: ftp.proxy,
           advanced: ftp.advanced,
         })
-      : isRedis
-        ? encodeDbMeta(undefined, (profile as RedisProfile).sshTunnel)
+      : type === 'mqtt'
+        ? encodeMqttExtras((profile as MqttProfile).mqtt)
+        : isRedis
+          ? encodeDbMeta(undefined, (profile as RedisProfile).sshTunnel)
         : encodeDbMeta(
-            (profile as MysqlProfile | ExtraProfile).database,
-            (profile as MysqlProfile | ExtraProfile).sshTunnel,
-            (profile as MysqlProfile).tls,
-          ),
+              (profile as MysqlProfile | ExtraProfile).database,
+              (profile as MysqlProfile | ExtraProfile).sshTunnel,
+              (profile as MysqlProfile).tls,
+            ),
     redis_db: isRedis ? (profile as RedisProfile).db : undefined,
   }
 }
@@ -302,6 +305,8 @@ export const useSessionsStore = defineStore('sessions', () => {
   const mysqlProfiles = ref<MysqlProfile[]>([])
   const redisProfiles = ref<RedisProfile[]>([])
   const extraProfiles = ref<ExtraProfile[]>([])
+  const mqttProfiles = ref<MqttProfile[]>([])
+  const mqttConnectedIds = ref<string[]>([])
 
   const ftpTabs = ref<FtpTab[]>([])
   const mysqlTabs = ref<MysqlTab[]>([])
@@ -354,7 +359,9 @@ export const useSessionsStore = defineStore('sessions', () => {
     ftpProfiles.value = data.ftp.map(toFtpProfile)
     mysqlProfiles.value = data.mysql.map(toMysqlProfile)
     redisProfiles.value = data.redis.map(toRedisProfile)
-    extraProfiles.value = (data.extra ?? []).map(toExtraProfile)
+    const allExtra = data.extra ?? []
+    mqttProfiles.value = allExtra.filter((p) => p.profile_type === 'mqtt').map(toMqttProfile)
+    extraProfiles.value = allExtra.filter((p) => p.profile_type !== 'mqtt').map(toExtraProfile)
     loaded.value = true
   }
 
@@ -363,6 +370,8 @@ export const useSessionsStore = defineStore('sessions', () => {
     mysqlProfiles.value = []
     redisProfiles.value = []
     extraProfiles.value = []
+    mqttProfiles.value = []
+    mqttConnectedIds.value = []
     ftpTabs.value = []
     mysqlTabs.value = []
     redisTabs.value = []
@@ -379,7 +388,9 @@ export const useSessionsStore = defineStore('sessions', () => {
       ftpProfiles.value = data.ftp.map(toFtpProfile)
       mysqlProfiles.value = data.mysql.map(toMysqlProfile)
       redisProfiles.value = data.redis.map(toRedisProfile)
-      extraProfiles.value = (data.extra ?? []).map(toExtraProfile)
+      const allExtra = data.extra ?? []
+      mqttProfiles.value = allExtra.filter((p) => p.profile_type === 'mqtt').map(toMqttProfile)
+      extraProfiles.value = allExtra.filter((p) => p.profile_type !== 'mqtt').map(toExtraProfile)
     } catch {
       /* 切换失败时保持已清空状态 */
     }
@@ -406,7 +417,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   async function persist(
-    profile: FtpProfile | MysqlProfile | RedisProfile | ExtraProfile,
+    profile: FtpProfile | MysqlProfile | RedisProfile | ExtraProfile | MqttProfile,
     type: ProfileType,
   ) {
     await saveProfile(toConnectionProfile(profile, type))
@@ -414,7 +425,7 @@ export const useSessionsStore = defineStore('sessions', () => {
   }
 
   function devConnectionCount() {
-    return mysqlProfiles.value.length + extraProfiles.value.length + redisProfiles.value.length
+    return mysqlProfiles.value.length + extraProfiles.value.length + redisProfiles.value.length + mqttProfiles.value.length
   }
 
   function opsConnectionCount() {
@@ -505,6 +516,44 @@ export const useSessionsStore = defineStore('sessions', () => {
     extraProfiles.value = extraProfiles.value.filter((p) => p.id !== id)
     await deleteProfile(id)
     notifyCloud()
+  }
+
+  async function saveMqttProfileFromView(profile: MqttProfile) {
+    const normalized: MqttProfile = {
+      ...profile,
+      name: profile.name.trim(),
+      host: profile.host.trim(),
+      mqtt: decodeMqttExtras(encodeMqttExtras(profile.mqtt)),
+    }
+    const idx = mqttProfiles.value.findIndex((p) => p.id === normalized.id)
+    if (idx >= 0) {
+      mqttProfiles.value[idx] = normalized
+    } else {
+      assertCanCreate('dev')
+      mqttProfiles.value.push(normalized)
+    }
+    await persist(normalized, 'mqtt')
+  }
+
+  async function removeMqttProfile(id: string) {
+    mqttProfiles.value = mqttProfiles.value.filter((p) => p.id !== id)
+    mqttConnectedIds.value = mqttConnectedIds.value.filter((x) => x !== id)
+    await deleteProfile(id)
+    notifyCloud()
+  }
+
+  function getMqttProfile(id: string) {
+    return mqttProfiles.value.find((p) => p.id === id)
+  }
+
+  function isMqttConnected(profileId: string) {
+    return mqttConnectedIds.value.includes(profileId)
+  }
+
+  function setMqttConnected(profileId: string, connected: boolean) {
+    const exists = mqttConnectedIds.value.includes(profileId)
+    if (connected && !exists) mqttConnectedIds.value.push(profileId)
+    if (!connected && exists) mqttConnectedIds.value = mqttConnectedIds.value.filter((id) => id !== profileId)
   }
 
   async function updateRedisProfile(profile: RedisProfile) {
@@ -882,6 +931,7 @@ export const useSessionsStore = defineStore('sessions', () => {
       ...mysqlProfiles.value.map((p) => toConnectionProfile(p, p.engine || 'mysql')),
       ...redisProfiles.value.map((p) => toConnectionProfile(p, 'redis')),
       ...extraProfiles.value.map((p) => toConnectionProfile(p, p.engine as ProfileType)),
+      ...mqttProfiles.value.map((p) => toConnectionProfile(p, 'mqtt')),
     ]
   }
 
@@ -897,6 +947,7 @@ export const useSessionsStore = defineStore('sessions', () => {
     mysqlProfiles,
     redisProfiles,
     extraProfiles,
+    mqttProfiles,
     ftpTabs,
     mysqlTabs,
     redisTabs,
@@ -923,6 +974,11 @@ export const useSessionsStore = defineStore('sessions', () => {
     saveRedisProfileFromView,
     saveExtraProfileFromView,
     removeExtraProfile,
+    saveMqttProfileFromView,
+    removeMqttProfile,
+    getMqttProfile,
+    isMqttConnected,
+    setMqttConnected,
     getProfile,
     getRedisProfile,
     addFtpTab,
