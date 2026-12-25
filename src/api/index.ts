@@ -1989,6 +1989,64 @@ export function listenPanProgress(handler: (event: PanProgress) => void): Promis
 }
 
 /** 统一 API 对象，便于批量导入 */
+// ── MQTT 调试（真实 Broker）─────────────────────────────────
+export interface MqttConnectConfig {
+  profileId: string
+  host: string
+  port: number
+  username?: string
+  password?: string
+  version?: string
+  protocol?: string
+  wsPath?: string
+  clientId?: string
+  keepAlive?: number
+  cleanSession?: boolean
+}
+
+export interface MqttStatePayload {
+  profileId: string
+  status: 'connecting' | 'connected' | 'disconnected'
+  message?: string | null
+}
+
+export interface MqttMessagePayload {
+  profileId: string
+  topic: string
+  payloadBase64: string
+  qos: number
+  retain: boolean
+  time: number
+}
+
+export function mqttConnect(req: MqttConnectConfig): Promise<string> {
+  return invoke('mqtt_connect', { req })
+}
+export function mqttDisconnect(profileId: string): Promise<void> {
+  return invoke('mqtt_disconnect', { profileId })
+}
+export function mqttSubscribe(profileId: string, topic: string, qos: number): Promise<void> {
+  return invoke('mqtt_subscribe', { profileId, topic, qos })
+}
+export function mqttUnsubscribe(profileId: string, topic: string): Promise<void> {
+  return invoke('mqtt_unsubscribe', { profileId, topic })
+}
+export function mqttPublish(profileId: string, topic: string, payloadBase64: string, qos: number, retain: boolean): Promise<void> {
+  return invoke('mqtt_publish', { profileId, topic, payloadBase64, qos, retain })
+}
+export function mqttTestConnection(req: MqttConnectConfig): Promise<string> {
+  return invoke('mqtt_test_connection', { req })
+}
+export function listenMqttState(handler: (payload: MqttStatePayload) => void): Promise<UnlistenFn> {
+  return listen<MqttStatePayload>('mqtt://state', (e) => handler(e.payload))
+}
+export function listenMqttMessage(handler: (payload: MqttMessagePayload) => void): Promise<UnlistenFn> {
+  return listen<MqttMessagePayload>('mqtt://message', (e) => handler(e.payload))
+}
+export function listenMqttMessageBatch(handler: (payload: MqttMessagePayload[]) => void): Promise<UnlistenFn> {
+  return listen<MqttMessagePayload[]>('mqtt://message-batch', (e) => handler(e.payload))
+}
+
 export const api = {
   getServiceStatus,
   startService,
@@ -2168,6 +2226,15 @@ export const api = {
   softSaveCredentials,
   softOpenDir,
   listenSoftInstallProgress,
+  mqttConnect,
+  mqttDisconnect,
+  mqttSubscribe,
+  mqttUnsubscribe,
+  mqttPublish,
+  mqttTestConnection,
+  listenMqttState,
+  listenMqttMessage,
+  listenMqttMessageBatch,
 }
 
 export default api

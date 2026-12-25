@@ -25,7 +25,7 @@ import { ChevronDownOutline, FolderOutline, TerminalOutline, ServerOutline, Cube
 import WorkspaceLayout from '@/components/WorkspaceLayout.vue'
 import SessionSidebar from '@/components/SessionSidebar.vue'
 import XtermTerminal from '@/components/XtermTerminal.vue'
-import OpsEmpty from '@/components/ftp/OpsEmpty.vue'
+import WorkbenchWelcome from '@/components/WorkbenchWelcome.vue'
 import type { AiChipItem } from '@/components/SqlAiChat.vue'
 import FtpFileBrowser from '@/components/ftp/FtpFileBrowser.vue'
 import { usePageAlive } from '@/composables/usePageAlive'
@@ -178,6 +178,14 @@ let unlistenTransfer: (() => void) | null = null
 let unlistenDrop: (() => void) | null = null
 
 const selectedProfile = computed(() => sessions.ftpProfiles.find(p => p.id === activeProfileId.value))
+const sessionSidebarRef = ref<InstanceType<typeof SessionSidebar> | null>(null)
+function openWelcomeSshEdit() {
+  const p = selectedProfile.value
+  if (p) sessionSidebarRef.value?.openEdit(p)
+}
+function openWelcomeSshCreate() {
+  sessionSidebarRef.value?.openCreate('ssh')
+}
 const connectedIds = computed(() => sessions.ftpTabs.map((t) => t.profileId))
 const activeTab = computed(() => sessions.activeFtpTab())
 const activeSessionId = computed(() => activeTab.value?.backendSessionId ?? null)
@@ -2185,6 +2193,7 @@ onUnmounted(() => aiDrawer.unregister('ftp'))
       :class="{ resizing: sideResizing || aiResizing }"
     >
       <SessionSidebar
+        ref="sessionSidebarRef"
         v-if="sshWorkspace !== 'tunnel' && sshWorkspace !== 'uptime'"
         class="conn-sidebar"
         :style="{ width: `${sideWidth}px`, flexBasis: `${sideWidth}px` }"
@@ -2383,12 +2392,20 @@ onUnmounted(() => aiDrawer.unregister('ftp'))
             </div>
 
           </template>
-          <OpsEmpty v-else kind="server" title="远程终端" :description="selectedProfile ? '双击左侧连接，或连接当前选中的主机' : '从左侧新建连接，打开终端或浏览远程文件'">
-            <NButton v-if="selectedProfile" size="small" type="primary" :loading="!!connectingId" @click="connect(selectedProfile.id)">
-              <template #icon><NIcon><TerminalOutline /></NIcon></template>
-              连接 {{ selectedProfile.name || selectedProfile.host }}
-            </NButton>
-          </OpsEmpty>
+                    <WorkbenchWelcome
+            v-else
+            kind="server"
+            title="运维工作台"
+            :profile="selectedProfile || undefined"
+            :connecting="selectedProfile ? connectingId === selectedProfile.id : false"
+            :connected="selectedProfile ? connectedIds.includes(selectedProfile.id) : false"
+            :subtitle="selectedProfile
+              ? '选择左侧连接，开始终端管理与远程文件操作'
+              : '新建连接，开始终端管理与远程文件操作'"
+            @connect="connect"
+            @edit="openWelcomeSshEdit"
+            @create="openWelcomeSshCreate"
+          />
         </div>
       </div>
     </div>

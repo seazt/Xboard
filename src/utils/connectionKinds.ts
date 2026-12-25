@@ -1,4 +1,4 @@
-import { defaultMqttExtras, type MqttExtras } from './mqttConfig'
+import { defaultMqttExtras, defaultMqttPort, parseMqttUrl, type MqttExtras } from './mqttConfig'
 
 export type DbEngine =
   | 'mysql'
@@ -189,7 +189,7 @@ export function draftFromCard(card: ConnKindCard): ConnDraft {
       group: 'protocol',
       name: 'MQTT',
       host: '127.0.0.1',
-      port: mqtt.protocol === 'mqtts' ? 8883 : 1883,
+      port: defaultMqttPort(mqtt.protocol),
       username: '',
       password: '',
       savePassword: true,
@@ -253,15 +253,17 @@ export function parseConnUri(raw: string): ConnDraft | null {
     }
     const url = new URL(text)
     const proto = url.protocol.replace(':', '').toLowerCase()
-    if (proto === 'mqtt' || proto === 'mqtts') {
-      const port = Number(url.port) || (proto === 'mqtts' ? 8883 : 1883)
-      return {
-        ...draftFromCard(PROTOCOL_CARDS[0]!),
-        host: url.hostname.replace(/^\[|\]$/g, ''),
-        port,
-        username: decodeURIComponent(url.username || ''),
-        password: decodeURIComponent(url.password || ''),
-        mqtt: defaultMqttExtras({ protocol: proto }),
+    if (proto === 'mqtt' || proto === 'mqtts' || proto === 'ws' || proto === 'wss') {
+      const parsed = parseMqttUrl(text)
+      if (parsed) {
+        return {
+          ...draftFromCard(PROTOCOL_CARDS[0]!),
+          host: parsed.host,
+          port: parsed.port,
+          username: parsed.username,
+          password: parsed.password,
+          mqtt: defaultMqttExtras({ protocol: parsed.scheme, wsPath: parsed.wsPath }),
+        }
       }
     }
     const engine: DbEngine =

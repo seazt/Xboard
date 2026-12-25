@@ -1,7 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: 'HomeView' })
 
-import { computed, defineAsyncComponent, h, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, type VNode, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NButton,
@@ -21,6 +21,12 @@ import {
   CloseOutline,
   DesktopOutline,
   SearchOutline,
+  GridOutline,
+  ServerOutline,
+  LayersOutline,
+  RadioOutline,
+  FlashOutline,
+  HardwareChipOutline,
   Star,
   StarOutline,
 } from '@vicons/ionicons5'
@@ -37,7 +43,7 @@ import { isQuotaLimitError, useSessionsStore } from '@/stores/sessions'
 import { ENV_COLOR_PRESETS, useConnOrganizerStore, type ConnFilterKey, type ConnSortMode } from '@/stores/connOrganizer'
 import { buildConnList, FILTER_OPTIONS, organizeConnGroups, type ConnGroup, type ConnListItem } from '@/utils/connListModel'
 import { engineMeta, isMysqlFamily, isMqttDraft, isServerDraft, systemDatabaseNames, type ConnDraft, type DbEngine, type ServerKind } from '@/utils/connectionKinds'
-import { defaultMqttExtras } from '@/utils/mqttConfig'
+import { defaultMqttExtras, defaultMqttPort } from '@/utils/mqttConfig'
 import { useMqttSessionsStore } from '@/stores/mqttSessions'
 import { mergeSshExtras, sshTagIconStyle } from '@/utils/sshConfig'
 
@@ -143,6 +149,69 @@ const sortModeLabel = computed(() => {
 
 function onSortSelect(key: string | number) {
   if (key === 'recent' || key === 'name' || key === 'default') organizer.sortMode = key as ConnSortMode
+}
+
+const FILTER_ICONS = {
+  all: GridOutline,
+  server: ServerOutline,
+  database: LayersOutline,
+  mqtt: RadioOutline,
+  redis: FlashOutline,
+  serial: HardwareChipOutline,
+}
+const activeFilterIcon = computed(() => FILTER_ICONS[activeFilter.value] || GridOutline)
+const activeFilterLabel = computed(() => {
+  const found = FILTER_OPTIONS.find((o) => o.key === activeFilter.value)
+  if (!found || found.key === 'all') return '全部类型'
+  return found.label
+})
+const filterMenuOptions = computed<DropdownOption[]>(() =>
+  FILTER_OPTIONS.map((opt) => ({ key: opt.key })),
+)
+function onFilterSelect(key: string | number) {
+  if (FILTER_OPTIONS.some((o) => o.key === key)) activeFilter.value = key as ConnFilterKey
+}
+function renderFilterOption({ node, option }: { node: VNode; option: DropdownOption }) {
+  const key = String(option.key || 'all') as ConnFilterKey
+  const opt = FILTER_OPTIONS.find((o) => o.key === key)
+  const label = !opt || opt.key === 'all' ? '全部类型' : opt.label
+  const isActive = activeFilter.value === key
+  const idleBg = isActive ? 'var(--xb-primary-soft)' : 'transparent'
+  const handlers = node.props || {}
+  return h('div', {
+    key,
+    style: {
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      margin: '1px 5px',
+      padding: '7px 10px',
+      borderRadius: '6px',
+      cursor: 'pointer',
+      fontSize: '12.5px',
+      lineHeight: '1.3',
+      userSelect: 'none',
+      backgroundColor: idleBg,
+      color: isActive ? 'var(--xb-primary)' : 'var(--xb-text)',
+      transition: 'background-color 0.12s ease',
+    },
+    onMouseenter: (e: MouseEvent) => {
+      ;(e.currentTarget as HTMLElement).style.backgroundColor = isActive ? 'rgba(22, 163, 74, 0.15)' : 'var(--xb-surface-hover, rgba(128, 128, 128, 0.08))'
+    },
+    onMouseleave: (e: MouseEvent) => {
+      ;(e.currentTarget as HTMLElement).style.backgroundColor = idleBg
+    },
+    onClick: (e: MouseEvent) => {
+      if (typeof handlers.onClick === 'function') handlers.onClick(e)
+    },
+  }, [
+    h(NIcon, { size: 14, style: { color: isActive ? 'var(--xb-primary)' : 'var(--xb-text-muted)', flexShrink: 0 } }, { default: () => h(FILTER_ICONS[key] || GridOutline) }),
+    h('span', { style: { fontWeight: isActive ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' } }, label),
+    h('span', { style: { marginLeft: 'auto', fontSize: '11.5px', fontVariantNumeric: 'tabular-nums', color: isActive ? 'var(--xb-primary)' : 'var(--xb-text-muted)', flexShrink: 0 } }, String(filterCounts.value[key] ?? 0)),
+  ])
+}
+function filterMenuProps() {
+  return { style: 'width: 192px' }
 }
 
 const selectedConn = computed(() => connections.value.find((c) => c.id === selectedId.value) ?? null)
@@ -585,7 +654,7 @@ const mqttSessionsStore = useMqttSessionsStore()
 function enterWorkspace(item: HomeConn) {
   organizer.touchLastUsed(item.id)
   if (item.kind === 'mqtt') {
-    mqttSessionsStore.openSession(item.id)
+    sessions.requestOpen(item.id)
     router.push({ name: 'mqtt' })
     return
   }
@@ -830,8 +899,8 @@ function editFromView() {
 async function closeConn(item: HomeConn) {
   sessions.clearPendingOpen(item.id)
   if (item.kind === 'mqtt') {
-    mqttSessionsStore.disconnectSession(item.id)
-    message.success('已断开 MQTT 模拟连接')
+    mqttSessionsStore.closeSession(item.id)
+    message.success('已断开 MQTT 连接')
     return
   }
   if (item.kind === 'ssh') {
@@ -963,7 +1032,7 @@ async function saveWizard(draft: ConnDraft) {
         id: draft.id,
         name: draft.name,
         host: draft.host.trim(),
-        port: draft.port || (mqttCfg.protocol === 'mqtts' ? 8883 : 1883),
+        port: draft.port || defaultMqttPort(mqttCfg.protocol),
         username: draft.username || '',
         password: draft.password || '',
         mqtt: mqttCfg,
@@ -1174,23 +1243,24 @@ onUnmounted(() => {
         </template>
       </NInput>
 
-      <div class="filter-chips">
-        <NTag
-          v-for="opt in FILTER_OPTIONS"
-          :key="opt.key"
-          size="small"
-          :bordered="false"
-          :checkable="true"
-          :checked="activeFilter === opt.key"
-          class="filter-chip"
-          @update:checked="(v: boolean) => { if (v) activeFilter = opt.key }"
+      <div class="filter-bar">
+        <NDropdown
+          trigger="click"
+          placement="bottom-start"
+          to="body"
+          :options="filterMenuOptions"
+          :render-option="renderFilterOption"
+          :menu-props="filterMenuProps"
+          @select="onFilterSelect"
         >
-          {{ opt.label }} {{ filterCounts[opt.key] }}
-        </NTag>
-      </div>
-
-      <div v-if="connections.length" class="summary">
-        <span class="summary-online"><i class="conn-dot" :class="{ on: onlineCount }" />已连接 {{ onlineCount }}</span>
+          <button type="button" class="filter-select-btn" title="按连接类型筛选">
+            <NIcon :size="14" class="filter-select-icon"><component :is="activeFilterIcon" /></NIcon>
+            <span class="filter-select-text">{{ activeFilterLabel }}</span>
+            <span class="filter-select-count">{{ filterCounts[activeFilter] }}</span>
+            <NIcon :size="12" class="filter-select-chev"><ChevronDownOutline /></NIcon>
+          </button>
+        </NDropdown>
+        <span class="filter-online"><i class="conn-dot" :class="{ on: onlineCount }" />已连接 {{ onlineCount }}</span>
         <NDropdown
           trigger="click"
           placement="bottom-end"
@@ -1198,7 +1268,7 @@ onUnmounted(() => {
           :options="sortMenuOptions"
           @select="onSortSelect"
         >
-          <button type="button" class="sort-btn" title="切换连接排序方式（双击卡片可直接进入工作台）">
+          <button type="button" class="filter-sort-btn" title="切换连接排序方式（双击卡片可直接进入工作台）">
             {{ sortModeLabel }}
             <NIcon :size="12"><ChevronDownOutline /></NIcon>
           </button>
@@ -1568,14 +1638,14 @@ onUnmounted(() => {
   box-shadow: 0 0 0 3px var(--xb-primary-soft);
 }
 
-.home-head, .summary {
+.home-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   margin-bottom: 14px;
 }
-.home-head h2, .summary span { display: flex; align-items: center; gap: 8px; }
+.home-head h2 { display: flex; align-items: center; gap: 8px; }
 .home-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
 .home-head h2 span {
   padding: 1px 7px;
@@ -1584,8 +1654,6 @@ onUnmounted(() => {
   color: var(--xb-primary);
   background: var(--xb-primary-soft);
 }
-.summary { margin: 8px 4px 8px; font-size: 12px; color: var(--xb-text-secondary); }
-.summary-online { gap: 6px !important; }
 .home-search { flex-shrink: 0; }
 
 .ctrl-k-badge {
@@ -1600,28 +1668,73 @@ onUnmounted(() => {
 }
 .ctrl-k-badge:hover { color: var(--xb-primary); border-color: var(--xb-primary-border, var(--xb-primary)); }
 
-.filter-chips {
+.filter-bar {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 10px;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 2px 10px;
+  min-height: 30px;
   flex-shrink: 0;
+  min-width: 0;
 }
-.filter-chip { font-size: 12px; }
-
-.sort-btn {
+.filter-select-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 7px;
-  border: none;
-  border-radius: 5px;
-  background: var(--xb-primary-soft, rgba(91, 61, 245, 0.08));
-  color: var(--xb-primary);
-  font-size: 11.5px;
+  gap: 5px;
+  flex: 1 1 auto;
+  max-width: 138px;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--xb-border, #dfe3ea);
+  border-radius: 6px;
+  background: var(--xb-surface, #fff);
+  color: var(--xb-text);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
   cursor: pointer;
+  transition: border-color 0.15s ease;
 }
-.sort-btn:hover { filter: brightness(0.97); }
+.filter-select-btn:hover { border-color: var(--xb-primary-border, var(--xb-primary)); }
+.filter-select-icon { color: var(--xb-primary); flex-shrink: 0; }
+.filter-select-text { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.filter-select-count {
+  color: var(--xb-primary);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.filter-select-chev { margin-left: auto; color: var(--xb-text-muted); flex-shrink: 0; }
+.filter-online {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--xb-text-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.filter-sort-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 0 3px 4px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--xb-text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.15s ease;
+}
+.filter-sort-btn:hover { color: var(--xb-primary); }
 
 .conn-group { display: flex; flex-direction: column; margin-bottom: 6px; flex-shrink: 0; }
 .group-head {

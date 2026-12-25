@@ -110,7 +110,7 @@ export function buildConnList(sessions: ReturnType<typeof useSessionsStore>): Co
   const mqtt = sessions.mqttProfiles.map((p): ConnListItem => ({
     id: p.id,
     name: p.name,
-    subtitle: mqttAddressLabel(p).replace(/^mqtts?:\/\//, ''),
+    subtitle: mqttAddressLabel(p).replace(/^(?:mqtts?|wss?):\/\//, ''),
     kind: 'mqtt',
     kindLabel: 'MQTT',
     category: 'mqtt',

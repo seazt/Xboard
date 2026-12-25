@@ -22,10 +22,10 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  select: [profileId: string]
   open: [profileId: string]
   create: []
   edit: [profile: MqttProfile]
-  connect: [profileId: string]
   disconnect: [profileId: string]
   remove: [profileId: string]
 }>()
@@ -46,17 +46,15 @@ const visibleProfiles = computed(() => {
 })
 
 function hostLine(p: MqttProfile) {
-  return `${p.mqtt.protocol || 'mqtt'}://${p.host}:${p.port}`
+  return mqttAddressLabel(p)
 }
 
 const ctxOptions = computed<DropdownOption[]>(() => {
   const id = ctxMenu.value.profileId
   const connected = props.connectedIds.includes(id)
   return [
-    { label: '打开调试标签', key: 'open', icon: menuIcon('zap') },
-    connected
-      ? { label: '断开连接', key: 'disconnect', icon: menuIcon('unplug') }
-      : { label: '立即连接', key: 'connect', icon: menuIcon('zap') },
+    { label: '打开连接', key: 'open', icon: menuIcon('zap'), disabled: connected },
+    { label: '关闭连接', key: 'close', icon: menuIcon('unplug'), disabled: !connected },
     { type: 'divider', key: 'd-1' },
     { label: '编辑配置', key: 'edit', icon: menuIcon('settings-2') },
     { label: '复制地址', key: 'copy', icon: menuIcon('copy') },
@@ -66,6 +64,7 @@ const ctxOptions = computed<DropdownOption[]>(() => {
 })
 
 function openCtxMenu(e: MouseEvent, p: MqttProfile) {
+  emit('select', p.id)
   const x = Math.max(8, Math.min(e.clientX, window.innerWidth - 200))
   const y = Math.max(8, Math.min(e.clientY, window.innerHeight - 280))
   ctxMenu.value = { show: true, x, y, profileId: p.id }
@@ -86,8 +85,7 @@ function onCtxSelect(key: string) {
   ctxMenu.value.show = false
   if (!profile) return
   if (key === 'open') emit('open', id)
-  else if (key === 'connect') emit('connect', id)
-  else if (key === 'disconnect') emit('disconnect', id)
+  else if (key === 'close') emit('disconnect', id)
   else if (key === 'edit') emit('edit', profile)
   else if (key === 'copy') void copyAddress(profile)
   else if (key === 'remove') emit('remove', id)
@@ -125,13 +123,13 @@ function onCtxSelect(key: string) {
           v-for="p in visibleProfiles"
           :key="p.id"
           class="session-item"
-          title="单击打开调试标签，右键管理"
+          title="单击选中，双击连接并打开调试标签，右键更多操作"
           :class="{
             active: activeProfileId === p.id,
             connected: connectedIds.includes(p.id),
             opened: openIds.includes(p.id),
           }"
-          @click="emit('open', p.id)"
+          @click="emit('select', p.id)"
           @dblclick.stop="emit('open', p.id)"
           @contextmenu.prevent.stop="openCtxMenu($event, p)"
         >
@@ -145,7 +143,7 @@ function onCtxSelect(key: string) {
           <div class="session-info">
             <span class="session-name" :title="p.name">{{ p.name }}</span>
             <span class="session-host" :title="hostLine(p)">
-              {{ (p.mqtt.version || '3.1.1').startsWith('5') ? 'MQTT5' : 'MQTT' }} · {{ p.host }}:{{ p.port }}
+              {{ (p.mqtt.version || '3.1.1').startsWith('5') ? 'MQTT5' : 'MQTT' }} · {{ hostLine(p) }}
             </span>
           </div>
           <div class="session-actions" @click.stop>
@@ -184,6 +182,7 @@ function onCtxSelect(key: string) {
   height: 100%;
   display: flex;
   flex-direction: column;
+  border-right: 1px solid var(--xb-border);
   background: var(--xb-surface);
   overflow: hidden;
 }

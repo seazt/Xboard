@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { NIcon } from 'naive-ui'
-import { TerminalOutline, CubeOutline, GlobeOutline, ShieldCheckmarkOutline, PulseOutline, GitNetworkOutline } from '@vicons/ionicons5'
+import { TerminalOutline, CubeOutline, GlobeOutline, ShieldCheckmarkOutline, PulseOutline, GitNetworkOutline, RadioOutline } from '@vicons/ionicons5'
 
 const icons = {
   server: TerminalOutline,
@@ -9,6 +9,7 @@ const icons = {
   ssl: ShieldCheckmarkOutline,
   monitor: PulseOutline,
   tunnel: GitNetworkOutline,
+  mqtt: RadioOutline,
 }
 defineProps<{ kind: keyof typeof icons; title: string; description: string }>()
 </script>

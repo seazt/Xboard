@@ -6,7 +6,7 @@
 
 [English](./README.md) | **简体中文**
 
-当前版本：`2.3.2`
+当前版本：`1.2.0`
 
 [官网](https://xboard.com.cn/) · [项目预览](#项目预览) · [下载 Xboard](https://xboard.com.cn/#download) · [用户文档](https://xboard.com.cn/docs) · [更新日志](https://xboard.com.cn/changelog) · [从源码构建](#从源码构建) · [许可证](#许可证)
 

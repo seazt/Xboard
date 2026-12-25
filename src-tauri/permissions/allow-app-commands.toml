@@ -188,4 +188,10 @@ commands.allow = [
   "soft_clear_log",
   "soft_save_credentials",
   "soft_open_dir",
+  "mqtt_connect",
+  "mqtt_disconnect",
+  "mqtt_subscribe",
+  "mqtt_unsubscribe",
+  "mqtt_publish",
+  "mqtt_test_connection",
 ]

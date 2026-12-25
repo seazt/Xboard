@@ -126,6 +126,75 @@ export function encodePublishPayload(
   }
 }
 
+const HEX_TABLE = '0123456789ABCDEF'
+
+export function base64ToBytesFast(input: string): Uint8Array {
+  if (!input) return new Uint8Array(0)
+  const binary = atob(input)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return bytes
+}
+
+export function base64ByteLength(b64: string): number {
+  if (!b64) return 0
+  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0
+  return Math.floor((b64.length * 3) / 4) - pad
+}
+
+function prettyHexFromBytes(bytes: Uint8Array): string {
+  if (!bytes.length) return ''
+  const lines: string[] = []
+  for (let i = 0; i < bytes.length; i += 24) {
+    let row = ''
+    const end = Math.min(i + 24, bytes.length)
+    for (let j = i; j < end; j++) {
+      const v = bytes[j]!
+      row += (j > i ? ' ' : '') + HEX_TABLE[v >> 4]! + HEX_TABLE[v & 15]!
+    }
+    lines.push(row)
+  }
+  return lines.join('\n')
+}
+
+/** 只解码前 maxBytes 字节（直接截 Base64 字符到 4 的倍数边界），大报文预览零全量解码 */
+export function base64PrefixPrettyHex(b64: string, maxBytes: number): string {
+  if (!b64) return ''
+  const b64Len = Math.ceil(maxBytes / 3) * 4
+  const part = b64.length > b64Len ? b64.slice(0, b64Len) : b64
+  const bytes = base64ToBytesFast(part)
+  return prettyHexFromBytes(bytes.subarray(0, maxBytes))
+}
+
+export function base64PrefixBytes(b64: string, maxBytes: number): Uint8Array {
+  if (!b64) return new Uint8Array(0)
+  const b64Len = Math.ceil(maxBytes / 3) * 4
+  const part = b64.length > b64Len ? b64.slice(0, b64Len) : b64
+  return base64ToBytesFast(part).subarray(0, maxBytes)
+}
+
+export function renderPayloadB64(
+  b64: string,
+  mode: MqttDisplayMode,
+  byteSize: number,
+): { text: string; label: string; isJson: boolean } {
+  if (mode === 'base64') return { text: b64, label: 'Base64', isJson: false }
+  const bytes = base64ToBytesFast(b64)
+  if (mode === 'hex') return { text: prettyHexFromBytes(bytes), label: 'Hex', isJson: false }
+  const rawText = bytes.length ? new TextDecoder('utf-8', { fatal: false }).decode(bytes) : ''
+  if (mode === 'text') return { text: rawText, label: '文本', isJson: false }
+  if (byteSize <= 100 * 1024 && rawText.trim()) {
+    try {
+      const parsed = JSON.parse(rawText)
+      return { text: JSON.stringify(parsed, null, 2), label: 'JSON', isJson: true }
+    } catch {
+      // not JSON
+    }
+  }
+  if (mode === 'json') return { text: rawText, label: 'JSON(未格式化)', isJson: false }
+  return { text: rawText || '(空负载)', label: '文本', isJson: false }
+}
+
 export function renderPayload(
   hex: string,
   mode: MqttDisplayMode,
@@ -134,7 +203,8 @@ export function renderPayload(
   if (mode === 'base64') return { text: hexToBase64(hex), label: 'Base64', isJson: false }
   const rawText = hexToText(hex)
   if (mode === 'text') return { text: rawText, label: '文本', isJson: false }
-  if (rawText.trim()) {
+  // 超过 100KB（hex 字符串 200,000 字符）的负载跳过 JSON.parse 格式化，避免主线程卡顿
+  if (hex.length <= 200_000 && rawText.trim()) {
     try {
       const parsed = JSON.parse(rawText)
       return { text: JSON.stringify(parsed, null, 2), label: 'JSON', isJson: true }

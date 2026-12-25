@@ -22,7 +22,7 @@ import {
 import { api, type DbSshTunnelConfig } from '@/api'
 import DbEngineIcon from '@/components/DbEngineIcon.vue'
 import MqttIcon from '@/components/MqttIcon.vue'
-import { defaultMqttExtras, randomClientId, type MqttExtras } from '@/utils/mqttConfig'
+import { MQTT_SCHEME_OPTIONS, defaultMqttExtras, defaultMqttPort, isMqttTlsScheme, isMqttWsScheme, normalizeWsPath, parseMqttUrl, randomClientId, type MqttExtras, type MqttScheme } from '@/utils/mqttConfig'
 import SshConfigForm from '@/components/SshConfigForm.vue'
 import { mergeSshExtras, sshConnectFields } from '@/utils/sshConfig'
 import {
@@ -95,17 +95,49 @@ const sshExtras = ref(mergeSshExtras())
 const mqttExtras = ref<MqttExtras>(defaultMqttExtras())
 const isMqtt = computed(() => isMqttDraft(draft.value))
 
-const mqttProtocolSelect = computed<'mqtt' | 'mqtts'>({
+const mqttProtocolSelect = computed<MqttScheme>({
   get: () => mqttExtras.value.protocol,
   set: (val) => {
     const prev = mqttExtras.value.protocol
     mqttExtras.value.protocol = val
     if (prev !== val) {
-      if (val === 'mqtts' && (draft.value.port === 1883 || !draft.value.port)) draft.value.port = 8883
-      if (val === 'mqtt' && (draft.value.port === 8883 || !draft.value.port)) draft.value.port = 1883
+      const curPort = draft.value.port
+      // 端口仍是上一协议的默认端口（或为空）时，随协议自动切换默认端口
+      if (!curPort || curPort === defaultMqttPort(prev)) draft.value.port = defaultMqttPort(val)
     }
   },
 })
+const mqttIsWs = computed(() => isMqttWsScheme(mqttExtras.value.protocol))
+const mqttTlsChecked = computed({
+  get: () => isMqttTlsScheme(mqttExtras.value.protocol),
+  set: (checked: boolean) => {
+    const isWs = isMqttWsScheme(mqttExtras.value.protocol)
+    mqttProtocolSelect.value = checked ? (isWs ? 'wss' : 'mqtts') : isWs ? 'ws' : 'mqtt'
+  },
+})
+// ws / wss 模式下实时展示最终连接地址，便于确认协议、端口与路径
+const mqttPreviewUrl = computed(() => {
+  const scheme = mqttExtras.value.protocol
+  const host = (draft.value.host || '').trim() || '主机地址'
+  const port = draft.value.port || defaultMqttPort(scheme)
+  const base = `${scheme}://${host}:${port}`
+  return isMqttWsScheme(scheme) ? `${base}${normalizeWsPath(mqttExtras.value.wsPath)}` : base
+})
+// 粘贴完整地址（ws://host:8083/mqtt 等）到主机地址栏时自动拆分填入各字段
+watch(
+  () => draft.value.host,
+  (val) => {
+    if (!isMqtt.value) return
+    const parsed = parseMqttUrl(val || '')
+    if (!parsed || !parsed.host) return
+    draft.value.host = parsed.host
+    draft.value.port = parsed.port
+    if (parsed.username && !draft.value.username) draft.value.username = parsed.username
+    if (parsed.password && !draft.value.password) draft.value.password = parsed.password
+    mqttExtras.value.protocol = parsed.scheme
+    mqttExtras.value.wsPath = parsed.wsPath
+  },
+)
 
 const mqttPresetText = computed<string>({
   get: () => mqttExtras.value.presets.join(', '),
@@ -394,7 +426,27 @@ async function testConnection() {
       message.warning('请填写主机地址')
       return
     }
-    message.info('MQTT 后端尚未接入，当前为前端界面预览；保存后可进入工作台体验本地模拟效果', { duration: 4200 })
+    testing.value = true
+    try {
+      const msg = await api.mqttTestConnection({
+        profileId: d.id || 'wizard-test',
+        host: d.host.trim(),
+        port: d.port || defaultMqttPort(mqttExtras.value.protocol),
+        username: d.username || '',
+        password: d.password || '',
+        version: mqttExtras.value.version,
+        protocol: mqttExtras.value.protocol,
+        wsPath: mqttExtras.value.wsPath,
+        clientId: mqttExtras.value.clientId,
+        keepAlive: mqttExtras.value.keepAlive,
+        cleanSession: mqttExtras.value.cleanSession,
+      })
+      message.success(msg)
+    } catch (e) {
+      message.error(String(e))
+    } finally {
+      testing.value = false
+    }
     return
   }
   if (isServerDraft(d)) {
@@ -484,7 +536,7 @@ function save() {
       id: d.id || crypto.randomUUID(),
       group: 'protocol',
       kindId: 'mqtt',
-      port: d.port || (mqttExtras.value.protocol === 'mqtts' ? 8883 : 1883),
+      port: d.port || defaultMqttPort(mqttExtras.value.protocol),
       mqtt: defaultMqttExtras(mqttExtras.value),
     })
     emit('update:show', false)
@@ -754,10 +806,7 @@ const kindBlocks = computed(() => {
         <NFormItem label="协议类型">
           <NSelect
             v-model:value="mqttProtocolSelect"
-            :options="[
-              { label: 'mqtt:// (TCP)', value: 'mqtt' },
-              { label: 'mqtts:// (SSL/TLS)', value: 'mqtts' },
-            ]"
+            :options="MQTT_SCHEME_OPTIONS"
           />
         </NFormItem>
         <NFormItem label="主机地址">
@@ -767,6 +816,16 @@ const kindBlocks = computed(() => {
             <NInputNumber v-model:value="draft.port" :min="1" :max="65535" :show-button="false" class="port-input" placeholder="端口" />
           </div>
         </NFormItem>
+        <NFormItem v-if="mqttIsWs" label="WS 路径">
+          <NInput v-model:value="mqttExtras.wsPath" placeholder="/mqtt（默认）" @blur="mqttExtras.wsPath = normalizeWsPath(mqttExtras.wsPath)" />
+        </NFormItem>
+        <div v-if="mqttIsWs" class="mqtt-ws-meta">
+          <div class="mqtt-ws-url" :title="mqttPreviewUrl">
+            <span class="mqtt-ws-url-label">连接地址</span>
+            <code class="mqtt-ws-url-value">{{ mqttPreviewUrl }}</code>
+          </div>
+          <div class="mqtt-ws-hint">路径需与 Broker 的 WebSocket 配置一致（常见 /mqtt）；也可把完整 ws:// 地址粘贴到主机地址栏自动拆分填入。</div>
+        </div>
         <NFormItem label="Client ID">
           <NInput v-model:value="mqttExtras.clientId" placeholder="xboard-随机ID">
             <template #suffix>
@@ -785,7 +844,7 @@ const kindBlocks = computed(() => {
         </NFormItem>
         <NFormItem label="连接选项">
           <div class="mqtt-options-row">
-            <NCheckbox :checked="mqttExtras.protocol === 'mqtts'" @update:checked="mqttProtocolSelect = $event ? 'mqtts' : 'mqtt'">SSL / TLS</NCheckbox>
+            <NCheckbox v-if="!mqttIsWs" :checked="isMqttTlsScheme(mqttExtras.protocol)" @update:checked="mqttTlsChecked = $event">SSL / TLS</NCheckbox>
             <NCheckbox v-model:checked="mqttExtras.cleanSession">Clean Session</NCheckbox>
           </div>
         </NFormItem>
@@ -804,7 +863,7 @@ const kindBlocks = computed(() => {
               <NFormItem label="默认 QoS">
                 <NSelect v-model:value="mqttExtras.defaultQos" :options="[{ label: 'QoS 0（最多一次）', value: 0 }, { label: 'QoS 1（至少一次）', value: 1 }, { label: 'QoS 2（恰好一次）', value: 2 }]" />
               </NFormItem>
-              <div class="mqtt-form-tip">遗嘱消息（Last Will）与自定义 CA 证书将在接入后端连接时开放配置。</div>
+              <div class="mqtt-form-tip">mqtts / wss 加密连接使用系统受信任的根证书校验服务端证书。</div>
             </NForm>
           </NCollapseItem>
         </NCollapse>
@@ -1044,6 +1103,42 @@ const kindBlocks = computed(() => {
 
 .mqtt-form-tip {
   margin: -8px 0 10px 96px;
+  font-size: 12px;
+  color: var(--xb-text-muted);
+  line-height: 1.5;
+}
+.mqtt-ws-meta {
+  margin: -8px 0 10px 96px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mqtt-ws-url {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid var(--xb-border-soft, rgba(0, 0, 0, 0.06));
+  border-radius: 6px;
+  background: var(--xb-surface-inset, rgba(128, 128, 128, 0.06));
+}
+.mqtt-ws-url-label {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--xb-text-muted);
+}
+.mqtt-ws-url-value {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  color: var(--xb-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mqtt-ws-hint {
   font-size: 12px;
   color: var(--xb-text-muted);
   line-height: 1.5;

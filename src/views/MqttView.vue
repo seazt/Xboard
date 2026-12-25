@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NButton, NEmpty, NIcon, NModal, NTabPane, NTabs, NTag, NTooltip, useMessage } from 'naive-ui'
 import { AddOutline } from '@vicons/ionicons5'
 import WorkspaceLayout from '@/components/WorkspaceLayout.vue'
 import MqttIcon from '@/components/MqttIcon.vue'
 import MqttSidebar from '@/components/MqttSidebar.vue'
 import MqttWorkspace from '@/components/MqttWorkspace.vue'
+import WorkbenchWelcome from '@/components/WorkbenchWelcome.vue'
 import NewConnectionWizard from '@/components/NewConnectionWizard.vue'
 import { useSessionsStore, isQuotaLimitError } from '@/stores/sessions'
 import { useMqttSessionsStore } from '@/stores/mqttSessions'
-import { defaultMqttExtras, mqttAddressLabel, type MqttProfile } from '@/utils/mqttConfig'
+import { defaultMqttExtras, defaultMqttPort, mqttAddressLabel, type MqttProfile } from '@/utils/mqttConfig'
 import type { ConnDraft } from '@/utils/connectionKinds'
 
 defineOptions({ name: 'MqttView' })
@@ -22,6 +23,15 @@ const showPicker = ref(false)
 const showWizard = ref(false)
 const wizardEditing = ref<ConnDraft | null>(null)
 const wizardInitialKind = ref<string | undefined>(undefined)
+const selectedId = ref<string | null>(null)
+
+const selectedProfile = computed(
+  () => sessions.mqttProfiles.find((p) => p.id === selectedId.value) || null,
+)
+
+watch(() => mqtt.activeId, (id) => {
+  if (id) selectedId.value = id
+})
 
 const SIDE_MIN = 210
 const SIDE_MAX = 420
@@ -40,8 +50,22 @@ const openProfiles = computed(() =>
     .filter((p): p is MqttProfile => !!p),
 )
 
-function openSidebarSession(id: string) {
-  mqtt.openSession(id)
+async function openSidebarSession(id: string) {
+  selectedId.value = id
+  if (mqtt.states[id]?.status === 'connecting') return
+  const res = await mqtt.connectAndOpenSession(id)
+  if (!res.ok && res.error) {
+    const p = sessions.getMqttProfile(id)
+    const addr = p ? p.host + ':' + p.port : ''
+    const reason = res.error.replace(/^连接失败：/, '')
+    message.error(addr ? '无法连接到 MQTT（' + addr + '）：' + reason : reason, { duration: 4500 })
+  }
+}
+
+function closeSidebarSession(id: string) {
+  const wasConnected = sessions.isMqttConnected(id)
+  mqtt.closeSession(id)
+  if (wasConnected) message.info('已断开连接', { duration: 1500 })
 }
 
 function stopSideResize() {
@@ -50,6 +74,8 @@ function stopSideResize() {
   sideMove = null
   sideUp = null
   sideResizing.value = false
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
 }
 
 function startSideResize(ev: MouseEvent) {
@@ -57,6 +83,8 @@ function startSideResize(ev: MouseEvent) {
   const startX = ev.clientX
   const startW = sideWidth.value
   sideResizing.value = true
+  document.body.style.cursor = 'col-resize'
+  document.body.style.userSelect = 'none'
   sideMove = (e: MouseEvent) => {
     sideWidth.value = Math.max(SIDE_MIN, Math.min(SIDE_MAX, startW + e.clientX - startX))
   }
@@ -77,6 +105,11 @@ function openNewMqttWizard() {
   wizardEditing.value = null
   wizardInitialKind.value = 'mqtt'
   showWizard.value = true
+}
+
+function onWelcomeEditMqtt(id: string) {
+  const p = sessions.getMqttProfile(id)
+  if (p) openEditMqtt(p)
 }
 
 function openEditMqtt(p: MqttProfile) {
@@ -104,7 +137,7 @@ async function onWizardSave(draft: ConnDraft) {
       id: draft.id,
       name: draft.name,
       host: draft.host,
-      port: draft.port || (mqttCfg.protocol === 'mqtts' ? 8883 : 1883),
+      port: draft.port || defaultMqttPort(mqttCfg.protocol),
       username: draft.username || '',
       password: draft.password || '',
       mqtt: mqttCfg,
@@ -112,7 +145,7 @@ async function onWizardSave(draft: ConnDraft) {
     showWizard.value = false
     wizardEditing.value = null
     message.success('已保存 MQTT 连接')
-    mqtt.openSession(draft.id)
+    selectedId.value = draft.id
   } catch (e) {
     if (isQuotaLimitError(e)) return
     message.error(String(e))
@@ -133,14 +166,19 @@ function syncPendingOpen() {
   const pid = sessions.pendingOpenId
   if (!pid || !sessions.getMqttProfile(pid)) return
   sessions.clearPendingOpen(pid)
-  mqtt.openSession(pid)
+  void openSidebarSession(pid)
+}
+
+function ensureSelectedDefault() {
+  const validSelected = !!selectedId.value && !!sessions.getMqttProfile(selectedId.value)
+  if (validSelected) return
+  const activeValid = !!mqtt.activeId && !!sessions.getMqttProfile(mqtt.activeId)
+  selectedId.value = activeValid ? mqtt.activeId : (sessions.mqttProfiles[0]?.id ?? null)
 }
 
 function bootDefault() {
   syncPendingOpen()
-  if (!mqtt.openIds.length && sessions.mqttProfiles.length) {
-    mqtt.openSession(sessions.mqttProfiles[0]!.id)
-  }
+  ensureSelectedDefault()
 }
 
 onMounted(() => {
@@ -150,6 +188,7 @@ onMounted(() => {
 
 onActivated(() => {
   syncPendingOpen()
+  ensureSelectedDefault()
 })
 
 onUnmounted(() => {
@@ -159,19 +198,19 @@ onUnmounted(() => {
 
 <template>
   <WorkspaceLayout>
-    <div class="mqtt-page">
+    <div class="mqtt-page" :class="{ resizing: sideResizing }">
       <MqttSidebar
         class="conn-sidebar"
         :style="{ width: `${sideWidth}px`, flexBasis: `${sideWidth}px` }"
         :profiles="sessions.mqttProfiles"
-        :active-profile-id="mqtt.activeId"
+        :active-profile-id="selectedId"
         :open-ids="mqtt.openIds"
         :connected-ids="connectedIds"
+        @select="(id) => (selectedId = id)"
         @open="openSidebarSession"
         @create="openNewMqttWizard"
         @edit="openEditMqtt"
-        @connect="(id) => void mqtt.connectSession(id)"
-        @disconnect="(id) => mqtt.disconnectSession(id)"
+        @disconnect="closeSidebarSession"
         @remove="onRemoveProfile"
       />
 
@@ -179,7 +218,7 @@ onUnmounted(() => {
         class="side-resizer"
         :class="{ active: sideResizing }"
         title="拖动调整宽度"
-        @mousedown="startSideResize"
+        @mousedown.prevent="startSideResize"
       />
 
       <div class="mqtt-main">
@@ -223,23 +262,17 @@ onUnmounted(() => {
           />
 
           <div v-if="!openProfiles.length" class="mqtt-welcome">
-            <div class="welcome-card">
-              <MqttIcon :size="48" />
-              <h3>MQTT 调试工作台</h3>
-              <p class="welcome-desc">
-                在左侧连接列表中单击一条 MQTT 连接即可打开调试标签。<br />
-                支持多连接并行、主题订阅过滤、报文格式转换与批量发布调试。
-              </p>
-              <div class="welcome-actions">
-                <NButton type="primary" size="medium" @click="openNewMqttWizard">
-                  <template #icon><NIcon><AddOutline /></NIcon></template>
-                  新建 MQTT 连接
-                </NButton>
-                <NButton size="medium" :disabled="!sessions.mqttProfiles.length" @click="showPicker = true">
-                  打开已有连接 ({{ sessions.mqttProfiles.length }})
-                </NButton>
-              </div>
-            </div>
+            <WorkbenchWelcome
+              kind="mqtt"
+              title="MQTT 工作台"
+              :profile="selectedProfile || undefined"
+              :connecting="selectedProfile ? mqtt.states[selectedProfile.id]?.status === 'connecting' : false"
+              :connected="selectedProfile ? sessions.isMqttConnected(selectedProfile.id) : false"
+              subtitle="双击左侧连接，开始订阅与调试消息"
+              @connect="openSidebarSession"
+              @edit="onWelcomeEditMqtt"
+              @create="openNewMqttWizard"
+            />
           </div>
         </div>
       </div>
@@ -292,6 +325,10 @@ onUnmounted(() => {
   min-width: 0;
   max-width: 100%;
 }
+.mqtt-page.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
 .side-resizer {
   position: relative;
   flex: 0 0 8px;
@@ -306,15 +343,15 @@ onUnmounted(() => {
   left: 3px;
   top: 0;
   bottom: 0;
-  width: 2px;
-  background: var(--xb-border);
-  opacity: 0;
-  transition: opacity 0.15s;
+  width: 1px;
+  background: transparent;
+  transition: background 0.15s ease;
 }
 .side-resizer:hover::after,
 .side-resizer.active::after {
-  opacity: 1;
-  background: var(--xb-primary);
+  width: 1px;
+  left: 3px;
+  background: var(--xb-primary-border);
 }
 .mqtt-main {
   flex: 1 1 0;
@@ -327,14 +364,22 @@ onUnmounted(() => {
 .mqtt-full-bar {
   display: flex;
   align-items: center;
-  padding: 6px 12px 0;
+  min-height: 40px;
+  padding: 0 10px 0 0;
   background: var(--xb-surface);
-  border-bottom: 1px solid var(--xb-border);
   flex-shrink: 0;
 }
 .session-tabs {
   flex: 1;
   min-width: 0;
+  padding: 0 10px;
+}
+.session-tabs :deep(.n-tabs-nav) {
+  margin-bottom: 0;
+}
+.session-tabs :deep(.n-tabs-tab) {
+  font-size: 12px;
+  padding: 5px 10px;
 }
 .session-tabs :deep(.n-tabs-pane-wrapper) {
   display: none;
@@ -361,7 +406,7 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .tab-plus-btn {
-  margin: 0 4px 6px 8px;
+  margin: 0 4px 0 8px;
   flex-shrink: 0;
 }
 .mqtt-full-body {
@@ -371,34 +416,9 @@ onUnmounted(() => {
 }
 .mqtt-welcome {
   flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.welcome-card {
-  max-width: 520px;
-  background: var(--xb-surface);
-  border: 1px solid var(--xb-border);
-  border-radius: 14px;
-  padding: 34px 36px;
-  text-align: center;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-}
-.welcome-card h3 {
-  margin: 14px 0 10px;
-  font-size: 18px;
-}
-.welcome-desc {
-  margin: 0 0 22px;
-  font-size: 13px;
-  color: var(--xb-text-secondary);
-  line-height: 1.8;
-}
-.welcome-actions {
-  display: flex;
-  gap: 12px;
 }
 .picker-list {
   display: flex;

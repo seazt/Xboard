@@ -98,6 +98,8 @@ function openEdit(profile: FtpProfile, e?: Event) {
   if ((profile.kind || 'ssh') === 'serial') void loadPorts()
 }
 
+defineExpose({ openCreate, openEdit })
+
 function openView(profile: FtpProfile) {
   viewProfile.value = profile
   showView.value = true

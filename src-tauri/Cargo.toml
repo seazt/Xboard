@@ -1,6 +1,6 @@
 [package]
 name = "x-board"
-version = "2.3.2"
+version = "1.2.0"
 description = "x-board 管理面板"
 authors = ["x-board"]
 edition = "2021"
@@ -43,6 +43,9 @@ http-body-util = "0.1.5"
 bytes = "1.12.2"
 time = "0.3.55"
 libc = "0.2"
+rumqttc = { version = "0.25.1", default-features = false, features = ["use-rustls-no-provider", "websocket"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 
 # Windows 用系统 WinCNG，避免 vendored OpenSSL 编译需要 Perl
 [target.'cfg(windows)'.dependencies]
@@ -50,6 +53,9 @@ ssh2 = "0.9"
 
 [target.'cfg(not(windows))'.dependencies]
 ssh2 = { version = "0.9", features = ["vendored-openssl"] }
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 [[bin]]
 name = "x-board"

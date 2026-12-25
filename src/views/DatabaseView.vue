@@ -27,7 +27,7 @@ import ColumnFilterButton from '@/components/database/ColumnFilterButton.vue'
 import { filterPredicate, filterRows, filterValue, updateVisibleRows, valueCounts, type ColumnFilter, type FilterOption } from '@/utils/columnFilter'
 import WorkspaceLayout from '@/components/WorkspaceLayout.vue'
 import DatabaseTreeSidebar from '@/components/DatabaseTreeSidebar.vue'
-import DatabaseWelcome from '@/components/database/DatabaseWelcome.vue'
+import WorkbenchWelcome from '@/components/WorkbenchWelcome.vue'
 import DbEngineIcon from '@/components/DbEngineIcon.vue'
 const NewConnectionWizard = defineAsyncComponent(() => import('@/components/NewConnectionWizard.vue'))
 const CreateDatabaseModal = defineAsyncComponent(() => import('@/components/CreateDatabaseModal.vue'))
@@ -5722,7 +5722,7 @@ watch(
       />
 
       <div class="editor-panel" :class="{ resizing: treeResizing }">
-        <DatabaseWelcome
+        <WorkbenchWelcome
           v-if="activeEngine === 'redis' ? !sessions.redisTabs.length : !sessions.mysqlTabs.length"
           :profile="welcomeProfile"
           :connecting="!!connectingId"

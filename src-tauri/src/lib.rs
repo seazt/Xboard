@@ -3,6 +3,7 @@ mod ai;
 mod crypto;
 mod database;
 mod db_tunnel;
+mod mqtt;
 mod ops;
 mod redis_mgr;
 mod settings;
@@ -72,6 +73,7 @@ fn set_window_titlebar_theme(window: tauri::WebviewWindow, dark: bool) {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .manage(mqtt::MqttManager::default())
         .setup(|app| {
             use tauri::Manager;
             if let Some(main_win) = app.get_webview_window("main") {
@@ -291,6 +293,13 @@ pub fn run() {
             ops::webhook::ci_webhook_apply,
             ops::webhook::ci_webhook_status,
             ops::webhook::ci_feishu_notify,
+            // MQTT 调试
+            mqtt::mqtt_connect,
+            mqtt::mqtt_disconnect,
+            mqtt::mqtt_subscribe,
+            mqtt::mqtt_unsubscribe,
+            mqtt::mqtt_publish,
+            mqtt::mqtt_test_connection,
         ])
         .build(tauri::generate_context!())
         .expect("启动 Xboard 失败")
@@ -302,6 +311,7 @@ pub fn run() {
                 ops::ftp::shutdown_on_exit();
                 ops::webhook::shutdown_on_exit();
                 db_tunnel::shutdown_on_exit();
+                mqtt::shutdown_on_exit(app);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
