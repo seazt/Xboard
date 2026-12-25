@@ -29,6 +29,10 @@ export interface AiPageBinding {
   exportMarkdown?: () => string
   onApplySql?: (sql: string) => void
   onRunSql?: (sql: string) => void
+  onApplyPublish?: (text: string, format: 'json' | 'text' | 'hex') => void
+  canApplyPublish?: boolean
+  onApplySubscribe?: (topics: string[]) => void
+  canApplySubscribe?: boolean
   onPickConnection?: (key: string) => void
   onPickDatabase?: (key: string) => void
 }
@@ -48,6 +52,19 @@ const DEFAULT_PAGE_BINDINGS: Record<string, () => AiPageBinding> = {
       { id: 'home-sql', label: '优化慢 SQL', text: '帮我分析一条 MySQL 慢查询的常见优化思路和索引设计建议' },
       { id: 'home-linux', label: 'Linux 排查', text: '给出排查 Linux 服务器 CPU 和内存占用过高的常用命令' },
       { id: 'home-api', label: '接口调试', text: '如何快速定位 HTTP 502 / 504 网关超时问题？' },
+    ],
+  }),
+  mqtt: () => ({
+    domain: 'mqtt',
+    connected: false,
+    requireSession: false,
+    context:
+      '当前位于 MQTT 页面，但尚未选择或打开连接。可以回答 MQTT 协议、主题设计、报文格式与连接排查问题；需要分析真实报文时，请先双击左侧连接。',
+    placeholder: '咨询 MQTT 报文、主题、QoS 或连接问题…',
+    quickPrompts: [
+      { id: 'mqtt-topic', label: '设计订阅主题', text: '设备按楼层和房间上报温度，请帮我设计合理的 MQTT 主题层级和订阅过滤器；把推荐的过滤器每行一个放在 ```mqtt-sub 代码块中，方便我一键添加。' },
+      { id: 'mqtt-payload', label: '生成 JSON 报文', text: '帮我生成一条设备上线上报的 JSON 报文示例，包含设备编号、时间戳和状态字段。' },
+      { id: 'mqtt-fix', label: '排查连接失败', text: 'MQTT 客户端连接失败，可能有哪些原因？请按网络、协议、认证和权限列出排查步骤。' },
     ],
   }),
   tunnel: () => ({
@@ -112,14 +129,33 @@ const DEFAULT_PAGE_BINDINGS: Record<string, () => AiPageBinding> = {
   }),
 }
 
+export interface AiDrawerPromptRequest {
+  nonce: number
+  page: string
+  text: string
+  autoSend: boolean
+}
+
 export const useAiDrawerStore = defineStore('aiDrawer', () => {
   const open = ref(false)
   const width = ref(420)
   const expanded = ref(false)
   const providers = shallowRef<Record<string, () => AiPageBinding>>({})
+  /** 页面内操作（如单条消息 AI 解读）请求抽屉发起的提问，由对应抽屉实例消费一次 */
+  const pendingPrompt = ref<AiDrawerPromptRequest | null>(null)
 
   function toggle() {
     open.value = !open.value
+  }
+
+  function requestPrompt(page: string, text: string, autoSend = true) {
+    if (!text.trim()) return
+    pendingPrompt.value = { nonce: Date.now() + Math.random(), page, text, autoSend }
+    open.value = true
+  }
+
+  function clearPrompt(nonce: number) {
+    if (pendingPrompt.value?.nonce === nonce) pendingPrompt.value = null
   }
 
   function show() {
@@ -160,9 +196,12 @@ export const useAiDrawerStore = defineStore('aiDrawer', () => {
     open,
     width,
     expanded,
+    pendingPrompt,
     toggle,
     show,
     close,
+    requestPrompt,
+    clearPrompt,
     toggleExpand,
     setWidth,
     register,

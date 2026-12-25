@@ -17,7 +17,7 @@ import AiBarChartIcon from '@/components/icons/AiBarChartIcon.vue'
 import AiSparklesIcon from '@/components/icons/AiSparklesIcon.vue'
 import AiTestTubeIcon from '@/components/icons/AiTestTubeIcon.vue'
 
-export type AiDomain = 'sql' | 'redis' | 'ssh' | 'api'
+export type AiDomain = 'sql' | 'redis' | 'ssh' | 'api' | 'mqtt'
 
 export type AiSkillId =
   | 'auto'
@@ -272,12 +272,68 @@ export const API_SKILLS: AiSkill[] = [
   },
 ]
 
+export const MQTT_SKILLS: AiSkill[] = [
+  {
+    id: 'auto',
+    title: '自动',
+    modes: ['ask', 'agent'],
+    icon: AiSparklesIcon,
+    prompt:
+      '你是 MQTT 调试助手。解读报文、生成发布负载、设计订阅主题或排查连接问题都直接处理；不要假装已经连接、订阅或发布，系统不会自动执行这些写操作。生成负载时把最终内容放在独立代码块中。',
+    agentRun: 'none',
+  },
+  {
+    id: 'general',
+    title: '通用问答',
+    modes: ['ask', 'agent'],
+    icon: ChatbubbleEllipsesOutline,
+    prompt: '回答 MQTT 协议、主题设计、QoS、保留消息、遗嘱等问题。不要编造当前连接中不存在的主题或报文。',
+  },
+  {
+    id: 'explain',
+    title: '解读报文',
+    modes: ['ask', 'agent'],
+    icon: SearchOutline,
+    prompt:
+      '解读上下文中的 MQTT 报文：主题层级含义、负载格式（JSON/文本/HEX）、关键字段、单位与可能的编码（如 IEEE754 浮点），并指出异常或乱码。上下文没有报文时，明确说明并请用户先订阅对应主题或粘贴负载，不要编造数据。',
+    agentRun: 'none',
+  },
+  {
+    id: 'generate',
+    title: '生成报文',
+    modes: ['ask', 'agent'],
+    icon: ColorWandOutline,
+    prompt:
+      '根据用户描述生成可直接填入发布框的 MQTT 负载。JSON 用 ```json 代码块，二进制字节用 ```hex，纯文本用 ```text；代码块中只放最终负载，不要夹带 mosquitto_pub 命令或解释。信息不足（主题、字段、单位、字节序）时先问一个澄清问题。不要编造设备私有协议字段。',
+    agentRun: 'none',
+  },
+  {
+    id: 'inspect',
+    title: '主题分析',
+    modes: ['ask', 'agent'],
+    icon: GridOutline,
+    prompt:
+      '根据真实订阅列表和消息主题，分析主题层级结构，给出合理的 # / + 过滤器、QoS 选择和通配符注意事项。# 只能单独占最后一层，+ 只占单层。需要用户添加的过滤器每个一行放在 ```mqtt-sub 代码块中，不要输出 SQL 或 mosquitto_sub 命令。',
+    agentRun: 'none',
+  },
+  {
+    id: 'diagnose',
+    title: '排查连接',
+    modes: ['ask', 'agent'],
+    icon: PulseOutline,
+    prompt:
+      '根据最近的连接日志和报错排查 MQTT 连接、认证、订阅或收发问题。按可能性列出原因和验证步骤，覆盖地址端口、mqtt/mqtts/ws/wss 协议与 WebSocket 路径（常见 /mqtt）、TLS 证书、用户名密码、ClientId 冲突、ACL 权限、QoS 与保留消息。不要建议关闭证书校验等不安全操作作为首选。',
+    agentRun: 'none',
+  },
+]
+
 export const AI_SKILLS = SQL_SKILLS
 
 export function skillsForDomain(domain: AiDomain = 'sql'): AiSkill[] {
   if (domain === 'ssh') return SSH_SKILLS
   if (domain === 'redis') return REDIS_SKILLS
   if (domain === 'api') return API_SKILLS
+  if (domain === 'mqtt') return MQTT_SKILLS
   return SQL_SKILLS
 }
 

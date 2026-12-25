@@ -43,9 +43,12 @@ import {
 
 } from '@vicons/ionicons5'
 import NewConnectionWizard from '@/components/NewConnectionWizard.vue'
+import AiSparklesIcon from '@/components/icons/AiSparklesIcon.vue'
 import { useSessionsStore, isQuotaLimitError } from '@/stores/sessions'
 import { useMqttSessionsStore, type MqttSessionState, type MqttTimelineItem } from '@/stores/mqttSessions'
+import { useAiDrawerStore } from '@/stores/aiDrawer'
 import { defaultMqttExtras, defaultMqttPort, mqttAddressLabel, type MqttProfile } from '@/utils/mqttConfig'
+import { buildMqttExplainPrompt } from '@/utils/mqttAiContext'
 import {
   encodePublishPayload,
   formatByteSize,
@@ -75,6 +78,7 @@ const emit = defineEmits<{
 
 const sessions = useSessionsStore()
 const mqtt = useMqttSessionsStore()
+const aiDrawer = useAiDrawerStore()
 const message = useMessage()
 
 const showWizard = ref(false)
@@ -603,6 +607,14 @@ function toggleHexView(item: MqttTimelineItem) {
   hexFlag[item.id] = !hexFlag[item.id]
 }
 
+function askAiExplain(item: MqttTimelineItem) {
+  if (!item.topic && !item.b64 && !item.text) {
+    message.info('系统事件没有可解读的报文内容')
+    return
+  }
+  aiDrawer.requestPrompt('mqtt', buildMqttExplainPrompt(item), true)
+}
+
 function republish(item: MqttTimelineItem) {
   const s = activeSession.value
   if (!s || !item.topic) return
@@ -1018,6 +1030,10 @@ onUnmounted(() => {
                         <NButton v-if="item.kind === 'sent'" text size="tiny" type="primary" @click="republish(item)">重发</NButton>
                         <NButton v-if="isLongMsg(item)" text size="tiny" type="primary" @click="toggleExpandMsg(item)">{{ expandedMsgs[item.id] ? '收起' : '展开' }}</NButton>
                         <NButton text size="tiny" @click="toggleHexView(item)">{{ hexFlag[item.id] ? '原文' : 'Hex' }}</NButton>
+                        <NButton text size="tiny" type="primary" @click="askAiExplain(item)">
+                          <template #icon><NIcon :size="12"><AiSparklesIcon /></NIcon></template>
+                          AI 解读
+                        </NButton>
                         <NButton text size="tiny" @click="copyMsg(item)">
                           <template #icon><NIcon :size="12"><CopyOutline /></NIcon></template>
                           复制
@@ -1069,6 +1085,7 @@ onUnmounted(() => {
                           <span class="compact-detail-actions">
                             <NButton v-if="item.kind === 'sent'" text size="tiny" type="primary" @click="republish(item)">重发</NButton>
                             <NButton text size="tiny" @click="toggleHexView(item)">{{ hexFlag[item.id] ? '原文' : 'Hex' }}</NButton>
+                            <NButton text size="tiny" type="primary" @click="askAiExplain(item)">AI 解读</NButton>
                             <NButton text size="tiny" @click="copyMsg(item)">复制</NButton>
                             <NButton text size="tiny" type="primary" @click="toggleCompactExpand(item)">收起</NButton>
                           </span>

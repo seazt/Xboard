@@ -516,6 +516,21 @@ export const useMqttSessionsStore = defineStore('mqttSessions', () => {
     return ''
   }
 
+  /** 将 AI 生成的负载填入发布表单；不自动发送，主题缺省时保留当前值 */
+  function fillPublish(
+    profileId: string,
+    payload: { topic?: string; text: string; format?: MqttPayloadFormat },
+  ): boolean {
+    const s = states[profileId]
+    if (!s) return false
+    if (payload.topic?.trim()) s.pubTopic = payload.topic.trim()
+    s.pubText = payload.text
+    if (payload.format === 'json' || payload.format === 'hex' || payload.format === 'text') {
+      s.pubFormat = payload.format
+    }
+    return true
+  }
+
   function togglePause(profileId: string) {
     const s = states[profileId]
     if (!s) return
@@ -599,6 +614,7 @@ export const useMqttSessionsStore = defineStore('mqttSessions', () => {
     unsubscribeTopic,
     setPublishTimer,
     publishMessage,
+    fillPublish,
     togglePause,
     clearTimeline,
     sessionByProfileFilter,

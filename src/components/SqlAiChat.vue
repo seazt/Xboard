@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, h, nextTick, onActivated, onDeactivated, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NButton,
@@ -35,10 +35,12 @@ import {
   TerminalOutline,
   TimeOutline,
   TrashOutline,
+  RadioOutline,
 } from '@vicons/ionicons5'
 
 export type { AiDomain } from '@/utils/aiSkills'
-export type AiChipIcon = 'server' | 'cube' | 'desktop' | 'terminal' | 'key'
+export type AiChipIcon = 'server' | 'cube' | 'desktop' | 'terminal' | 'key' | 'mqtt'
+export type MqttPayloadFormat = 'json' | 'text' | 'hex'
 export type AiChipItem = {
   key: string
   label: string
@@ -55,6 +57,7 @@ export type AiQuickPrompt = {
 }
 import { api, type AiChatMessage } from '@/api'
 import { useSettingsStore } from '@/stores/settings'
+import { useAiDrawerStore } from '@/stores/aiDrawer'
 import { AI_CHART_PROTOCOL } from '@/utils/aiChartSpec'
 import AiMarkdown from '@/components/AiMarkdown.vue'
 import { extractCurlBlocks, extractShellBlocks, extractSqlBlocks, isWriteSql, parseAssistantSegments } from '@/utils/extractSql'
@@ -72,6 +75,7 @@ import {
   type AiQueryTable,
 } from '@/utils/aiConversations'
 import { canAutoExecute } from '@/utils/aiExecution'
+import { parseTopicFilters } from '@/utils/mqttProtocol'
 import { confirmAi } from '@/utils/confirmAi'
 import AiBotIcon from '@/components/icons/AiBotIcon.vue'
 import AiSparklesIcon from '@/components/icons/AiSparklesIcon.vue'
@@ -107,11 +111,15 @@ const props = defineProps<{
   placeholder?: string
   exportMarkdown?: () => string
   quickPrompts?: AiQuickPrompt[]
+  canApplyPublish?: boolean
+  canApplySubscribe?: boolean
 }>()
 
 const emit = defineEmits<{
   applySql: [sql: string]
   runSql: [sql: string]
+  applyPublish: [payload: { text: string; format: MqttPayloadFormat }]
+  applySubscribe: [topics: string[]]
   close: []
   toggleExpand: []
   pickConnection: [key: string]
@@ -120,9 +128,9 @@ const emit = defineEmits<{
 
 const pageNames: Record<string, string> = {
   home: '首页', database: '开发', ftp: '运维', api: '测试', software: '软件服务',
-  tools: '工具箱', settings: '设置', notes: '云笔记', tunnel: '内网穿透',
+  tools: '工具箱', settings: '设置', notes: '云笔记', tunnel: '内网穿透', mqtt: 'MQTT',
 }
-const general = computed(() => !!props.drawerPage && !['database', 'ftp', 'api'].includes(props.drawerPage))
+const general = computed(() => !!props.drawerPage && !['database', 'ftp', 'api', 'mqtt'].includes(props.drawerPage))
 const chipsVisible = computed(() => props.showChips ?? (!props.hideDockControls && !general.value && !!(props.chips?.length || props.connectionName || props.connectionOptions?.length)))
 const welcomePrompts = computed<AiQuickPrompt[]>(() => {
   if (props.quickPrompts?.length) return props.quickPrompts
@@ -131,6 +139,7 @@ const welcomePrompts = computed<AiQuickPrompt[]>(() => {
     redis: ['分析内存占用', '检查大 Key', '优化过期策略'],
     ssh: ['检查磁盘空间', '排查 CPU 占用', '分析服务日志'],
     api: ['分析请求参数', '排查接口报错', '设计测试用例'],
+    mqtt: ['解读最近报文', '生成发布报文', '设计订阅主题'],
   }
   return labels[domain.value].map(label => ({ id: label, label, text: '请帮我' + label + '，并说明具体步骤。' }))
 })
@@ -142,6 +151,7 @@ const chipIconMap = {
   desktop: DesktopOutline,
   terminal: TerminalOutline,
   key: KeyOutline,
+  mqtt: RadioOutline,
 } as const
 
 const resolvedChips = computed<AiChipItem[]>(() => {
@@ -171,6 +181,7 @@ const composerPlaceholder = computed(() => {
   if (domain.value === 'ssh') return '输入你的问题，我来帮你写命令、排查这台服务器…'
   if (domain.value === 'redis') return '输入你的问题，我来帮你分析 Redis… 输入 @ 可引用 key'
   if (domain.value === 'api') return '说说要请求的接口，我帮你写并发送…'
+  if (domain.value === 'mqtt') return '解读报文、生成发布内容、设计订阅主题或排查连接问题…'
   return '输入你的问题，我来帮你分析… 输入 @ 可添加表作为上下文'
 })
 
@@ -178,6 +189,32 @@ const router = useRouter()
 const message = useMessage()
 const dialog = useDialog()
 const settingsStore = useSettingsStore()
+const aiDrawerStore = useAiDrawerStore()
+
+// 页面内操作（如 MQTT 单条消息解读）请求抽屉发起提问；首页内嵌实例没有 drawerPage，不消费
+async function consumeDrawerPrompt() {
+  const pending = aiDrawerStore.pendingPrompt
+  if (!pending || !props.drawerPage || pending.page !== props.drawerPage) return
+  aiDrawerStore.clearPrompt(pending.nonce)
+  if (sending.value) return
+  if (input.value.trim()) {
+    insertPrompt(pending.text)
+    return
+  }
+  input.value = pending.text
+  await nextTick()
+  await send()
+}
+
+onMounted(() => {
+  void consumeDrawerPrompt()
+})
+watch(
+  () => aiDrawerStore.pendingPrompt?.nonce,
+  () => {
+    void consumeDrawerPrompt()
+  },
+)
 
 const input = ref('')
 const sending = ref(false)
@@ -567,6 +604,26 @@ function buildSystemPrompt(userText: string, context = props.context) {
       .filter(Boolean)
       .join('\n')
   }
+  if (domain.value === 'mqtt') {
+    return [
+      '你是 Xboard 内置的 MQTT 调试助手，根据当前选中的 MQTT 连接、订阅和最近报文回答问题。',
+      '规则：',
+      '1. 生成待发布负载时，JSON 放在 ```json 代码块，二进制字节放在 ```hex，纯文本放在 ```text；代码块只放最终负载，不要附带 mosquitto_pub 命令（用户明确要命令行时除外）。',
+      '2. 不要假装已经连接、订阅、取消订阅或发布消息。生成的发布负载可放在 json/hex/text 代码块，用户可点「填入发布框」后自行发送；建议添加的订阅过滤器每个一行、放在 ```mqtt-sub 代码块中，用户确认后才会真正订阅，不要自行执行。',
+      '3. 解读报文时区分 JSON、文本与二进制；对 IEEE754 浮点、字节序、缩放系数等不确定的编码假设要明确说明，不要编造设备私有协议字段。',
+      '4. 主题过滤器中 # 只能单独占最后一层，+ 只能占一个单层；优先使用上下文中真实存在的主题。输出订阅建议时只给过滤器本身，不要带订阅命令或解释性文字。',
+      '5. 排查连接问题时覆盖地址端口、mqtt/mqtts/ws/wss 协议与 WebSocket 路径（常见 /mqtt）、TLS、用户名密码、ClientId 冲突、ACL 权限、QoS 与保留消息。',
+      '6. 上下文里的报文是最近少量采样，不代表全量流量；没有报文时直接说明并引导订阅或粘贴负载。',
+      '',
+      modeLine,
+      skill.value.prompt,
+      '',
+      '当前上下文：',
+      props.context || '（暂无 MQTT 上下文）',
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
   return [
     '你是 Xboard 数据库助手。使用当前上下文指定的数据库方言，当前库表信息优先于历史对话。',
     '规则：',
@@ -731,7 +788,9 @@ async function send() {
           ? '请先连接 Redis'
           : domain.value === 'api'
             ? '请先填写请求 URL'
-            : '请先连接数据库',
+            : domain.value === 'mqtt'
+              ? '请先选择 MQTT 连接'
+              : '请先连接数据库',
     )
     return
   }
@@ -849,6 +908,69 @@ function onGlobalKey(e: KeyboardEvent) {
 
 function applySql(sql: string) {
   emit('applySql', sql)
+}
+
+function mqttPayloadFormat(lang?: string): MqttPayloadFormat {
+  if (lang === 'hex') return 'hex'
+  if (lang === 'json') return 'json'
+  return 'text'
+}
+
+function applyPublishBlock(seg: { sql: string; lang?: string }) {
+  emit('applyPublish', { text: seg.sql, format: mqttPayloadFormat(seg.lang) })
+}
+
+const TOPIC_BLOCK_LANGS = new Set(['mqtt-sub', 'topic'])
+const SHELL_LANGS = new Set(['bash', 'sh', 'shell', 'zsh'])
+const NON_TOPIC_LANGS = new Set(['json', 'hex', 'base64', 'curl', 'sql', 'http'])
+
+/** 从 mosquitto_sub / mqttx sub 等订阅命令中提取 -t/--topic 主题 */
+function topicsFromSubscribeCommand(body: string): string[] {
+  if (!/mosquitto_sub|mqttx\s+sub/i.test(body)) return []
+  const found: string[] = []
+  const re = /(?:-t|--topic)(?:\s+|=)(?:"([^"]+)"|'([^']+)'|(\S+))/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(body))) {
+    const topic = m[1] ?? m[2] ?? m[3]
+    if (topic) found.push(topic)
+  }
+  return parseTopicFilters(found.join('\n'))
+}
+
+/** 判断代码块是否为可一键添加的订阅过滤器列表 */
+function subscribeCandidates(seg: { sql: string; lang?: string }): string[] {
+  const lang = (seg.lang || '').toLowerCase()
+  if (TOPIC_BLOCK_LANGS.has(lang)) return parseTopicFilters(seg.sql)
+  if (SHELL_LANGS.has(lang)) return topicsFromSubscribeCommand(seg.sql)
+  if (NON_TOPIC_LANGS.has(lang)) return []
+  // 启发式：排除 JSON / 键值 / 代码片段，且需具备分层主题或通配符特征
+  if (/[{}[\]";=<>()]/.test(seg.sql)) return []
+  const topics = parseTopicFilters(seg.sql)
+  if (!topics.length) return []
+  return topics.some((t) => t.includes('/') || /[+#]/.test(t)) ? topics : []
+}
+
+function confirmSubscribe(seg: { sql: string; lang?: string }) {
+  const topics = subscribeCandidates(seg)
+  if (!topics.length) return
+  dialog.warning({
+    title: `添加 ${topics.length} 个 MQTT 订阅？`,
+    content: () =>
+      h('div', [
+        h('p', { style: 'margin:0;color:var(--xb-text-secondary);font-size:13px;' }, '将使用当前连接的默认 QoS 添加以下订阅：'),
+        h(
+          'ul',
+          {
+            style:
+              'margin:8px 0 0;padding-left:18px;max-height:220px;overflow:auto;font-family:Consolas,monospace;font-size:12px;color:var(--xb-text);',
+          },
+          topics.map((topic) => h('li', { style: 'line-height:1.7;' }, topic)),
+        ),
+      ]),
+    positiveText: '添加订阅',
+    negativeText: '取消',
+    onPositiveClick: () => emit('applySubscribe', topics),
+  })
 }
 
 async function runSql(sql: string) {
@@ -1055,7 +1177,7 @@ watch(
               <NButton size="tiny" quaternary @click="stop">暂停</NButton>
             </div>
             <template v-else>
-            <template v-for="(seg, idx) in parseAssistantSegments(item.content)" :key="idx">
+            <template v-for="(seg, idx) in parseAssistantSegments(item.content, { payloadBlocks: domain === 'mqtt' })" :key="idx">
               <AiMarkdown v-if="seg.type === 'text'" :source="fillServerHost(seg.text)" />
               <AiChartCard v-else-if="seg.type === 'chart'" :spec="seg.spec" :raw="seg.raw" />
               <div v-else-if="seg.type === 'md'" class="export-chip">
@@ -1091,6 +1213,30 @@ watch(
                     <NButton size="tiny" type="primary" @click="runSql(seg.sql)">
                       <template #icon><NIcon><PlayOutline /></NIcon></template>
                       发送请求
+                    </NButton>
+                  </template>
+                  <template v-else-if="domain === 'mqtt'">
+                    <NButton size="tiny" quaternary @click="copyBlock(seg.sql)">
+                      <template #icon><NIcon><CopyOutline /></NIcon></template>
+                      复制
+                    </NButton>
+                    <NButton
+                      v-if="canApplySubscribe && subscribeCandidates(seg).length"
+                      size="tiny"
+                      type="primary"
+                      @click="confirmSubscribe(seg)"
+                    >
+                      <template #icon><NIcon><AddOutline /></NIcon></template>
+                      添加订阅
+                    </NButton>
+                    <NButton
+                      v-else-if="canApplyPublish"
+                      size="tiny"
+                      type="primary"
+                      @click="applyPublishBlock(seg)"
+                    >
+                      <template #icon><NIcon><ReorderFourOutline /></NIcon></template>
+                      填入发布框
                     </NButton>
                   </template>
                   <template v-else>

@@ -32,6 +32,25 @@ export function validateTopicFilter(raw: string): string {
   return ''
 }
 
+/**
+ * 从 AI 输出的文本中解析订阅过滤器列表：
+ * 支持换行/逗号/分号分隔，去除 Markdown 列表符号与反引号；
+ * 仅保留合法且不含空白的单行过滤器，自动去重。
+ */
+export function parseTopicFilters(raw: string): string[] {
+  if (!raw) return []
+  const parts = raw
+    .split(/[\n,;，；]+/)
+    .map((line) =>
+      line
+        .replace(/^\s*(?:[-*]|\d+[.)])?\s*/, '')
+        .replace(/`/g, '')
+        .trim(),
+    )
+    .filter((topic) => topic && !/\s/.test(topic) && validateTopicFilter(topic) === '')
+  return [...new Set(parts)]
+}
+
 /** 校验发布主题（发布不允许携带通配符） */
 export function validatePublishTopic(raw: string): string {
   const topic = raw.trim()

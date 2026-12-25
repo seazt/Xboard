@@ -21,6 +21,11 @@ const ideas = computed(() => {
     { icon: SearchOutline, title: '检查过期时间', detail: '理解键的 TTL 状态', text: '如何检查 Redis 键的过期时间？请解释 TTL 可能的返回值。' },
     debug,
   ]
+  if (props.domain === 'mqtt') return [
+    { icon: SearchOutline, title: '解读报文', detail: '分析主题、字段和异常', text: '请结合最近收到的 MQTT 报文，解读主题层级和负载含义，指出可能异常的字段：' },
+    { icon: CodeSlashOutline, title: '生成报文', detail: '生成 JSON / HEX 发布内容', text: '我要向指定主题发布一条 MQTT 报文，请根据我的描述生成可直接使用的负载（默认 JSON）：' },
+    { icon: PulseOutline, title: '排查连接', detail: '定位连接和订阅失败', text: '我的 MQTT 连接或订阅失败了，请结合可能的报错列出原因和排查步骤：' },
+  ]
   return [sql,
     { icon: SpeedometerOutline, title: '优化查询', detail: '分析执行计划和索引', text: '帮我分析这条 SQL 的执行计划和索引使用情况，给出优化建议：' },
     debug,

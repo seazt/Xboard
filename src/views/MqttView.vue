@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onActivated, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onActivated, onBeforeUnmount, onMounted, onUnmounted, ref, watch } from 'vue'
 import { NButton, NEmpty, NIcon, NModal, NTabPane, NTabs, NTag, NTooltip, useMessage } from 'naive-ui'
 import { AddOutline } from '@vicons/ionicons5'
 import WorkspaceLayout from '@/components/WorkspaceLayout.vue'
@@ -8,9 +8,12 @@ import MqttSidebar from '@/components/MqttSidebar.vue'
 import MqttWorkspace from '@/components/MqttWorkspace.vue'
 import WorkbenchWelcome from '@/components/WorkbenchWelcome.vue'
 import NewConnectionWizard from '@/components/NewConnectionWizard.vue'
+import type { AiChipItem, AiQuickPrompt } from '@/components/SqlAiChat.vue'
 import { useSessionsStore, isQuotaLimitError } from '@/stores/sessions'
 import { useMqttSessionsStore } from '@/stores/mqttSessions'
+import { useAiDrawerStore } from '@/stores/aiDrawer'
 import { defaultMqttExtras, defaultMqttPort, mqttAddressLabel, type MqttProfile } from '@/utils/mqttConfig'
+import { buildMqttAiContext } from '@/utils/mqttAiContext'
 import type { ConnDraft } from '@/utils/connectionKinds'
 
 defineOptions({ name: 'MqttView' })
@@ -32,6 +35,99 @@ const selectedProfile = computed(
 watch(() => mqtt.activeId, (id) => {
   if (id) selectedId.value = id
 })
+
+// ===== AI 助手抽屉绑定 =====
+const aiDrawer = useAiDrawerStore()
+
+const aiProfileId = computed(() => mqtt.activeId || selectedId.value)
+const aiProfile = computed<MqttProfile | null>(
+  () => (aiProfileId.value ? sessions.getMqttProfile(aiProfileId.value) ?? null : null),
+)
+const aiState = computed(() => (aiProfileId.value ? mqtt.states[aiProfileId.value] : undefined))
+
+const aiChips = computed<AiChipItem[]>(() => {
+  const p = aiProfile.value
+  if (!p) {
+    return [{ key: 'connection', label: '未选择连接', icon: 'mqtt' }]
+  }
+  const s = aiState.value
+  const status = !s
+    ? '未打开工作台'
+    : s.status === 'connected'
+      ? `已连接 · ${s.subs.length} 个订阅`
+      : s.status === 'connecting'
+        ? '连接中…'
+        : '未连接'
+  return [
+    { key: 'connection', label: p.name, title: mqttAddressLabel(p), icon: 'mqtt' },
+    { key: 'status', label: status, title: mqttAddressLabel(p), icon: 'cube' },
+  ]
+})
+
+const aiQuickPrompts: AiQuickPrompt[] = [
+  { id: 'mqtt-ai-decode', label: '解读最近报文', text: '请结合最近收到的报文，解读主题层级和负载字段，指出可能异常的内容。' },
+  { id: 'mqtt-ai-subscribe', label: '推荐订阅主题', text: '请根据最近报文的主题结构，推荐应该订阅的主题过滤器并说明通配符用法；把可直接添加的过滤器每行一个放在 ```mqtt-sub 代码块中，不要给 mosquitto_sub 命令。' },
+  { id: 'mqtt-ai-payload', label: '生成发布内容', text: '我要发布一条 MQTT 报文，请根据我的描述生成可直接填入发布框的内容（默认 JSON）：' },
+  { id: 'mqtt-ai-diagnose', label: '排查连接问题', text: '请结合最近的连接和订阅日志，排查当前 MQTT 连接、订阅或收发失败的原因。' },
+]
+
+function applyAiPublish(text: string, format: 'json' | 'text' | 'hex') {
+  const id = aiProfileId.value
+  if (!id) {
+    message.warning('请先选择 MQTT 连接')
+    return
+  }
+  if (!mqtt.openIds.includes(id) || !mqtt.states[id]) {
+    message.info('请先双击连接并打开工作台，再填入发布内容')
+    return
+  }
+  mqtt.fillPublish(id, { text, format })
+  message.success('已填入发布框，确认主题和内容后手动发送')
+}
+
+function applyAiSubscribe(topics: string[]) {
+  const id = aiProfileId.value
+  if (!id || !mqtt.openIds.includes(id) || !mqtt.states[id]) {
+    message.info('请先双击连接并打开 MQTT 工作台，再添加订阅')
+    return
+  }
+  const qos = aiProfile.value?.mqtt.defaultQos ?? 0
+  let added = 0
+  let duplicated = 0
+  const errors: string[] = []
+  for (const topic of topics) {
+    const err = mqtt.subscribeTopic(id, topic, qos)
+    if (!err) {
+      added++
+    } else if (/已在订阅列表/.test(err)) {
+      duplicated++
+    } else {
+      errors.push(`${topic}：${err}`)
+    }
+  }
+  if (added) message.success(`已添加 ${added} 个订阅（QoS ${qos}）`)
+  if (duplicated && !added) message.info(`${duplicated} 个主题已在订阅列表中`)
+  else if (duplicated) message.info(`另有 ${duplicated} 个主题已订阅，已跳过`)
+  if (errors.length) message.warning(errors.slice(0, 3).join('；'), { duration: 5000 })
+}
+
+aiDrawer.register('mqtt', () => ({
+  domain: 'mqtt',
+  defaultMode: 'ask',
+  requireSession: false,
+  connected: aiState.value?.status === 'connected',
+  context: buildMqttAiContext(aiProfile.value, aiState.value),
+  connectionId: aiProfile.value?.id,
+  connectionName: aiProfile.value?.name,
+  chips: aiChips.value,
+  quickPrompts: aiQuickPrompts,
+  canApplyPublish: true,
+  canApplySubscribe: true,
+  onApplyPublish: applyAiPublish,
+  onApplySubscribe: applyAiSubscribe,
+}))
+
+onBeforeUnmount(() => aiDrawer.unregister('mqtt'))
 
 const SIDE_MIN = 210
 const SIDE_MAX = 420

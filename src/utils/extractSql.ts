@@ -93,9 +93,14 @@ export function isWriteSql(sql: string): boolean {
 
 export type ContentSegment =
   | { type: 'text'; text: string }
-  | { type: 'sql'; sql: string }
+  | { type: 'sql'; sql: string; lang?: string }
   | { type: 'md'; markdown: string }
   | { type: 'chart'; spec: AiChartSpec; raw: string }
+
+export interface ParseSegmentsOptions {
+  /** MQTT 等域：把 json/text/hex/base64 负载块解析为带语言的可操作卡片，而不是普通 Markdown */
+  payloadBlocks?: boolean
+}
 
 function isPieStart(line: string) {
   return /^pie(\s+showData)?\b/i.test(line.trim())
@@ -147,7 +152,8 @@ function splitMermaidInText(text: string): ContentSegment[] {
   return out.length ? out : [{ type: 'text', text: src }]
 }
 
-export function parseAssistantSegments(content: string): ContentSegment[] {
+export function parseAssistantSegments(content: string, options: ParseSegmentsOptions = {}): ContentSegment[] {
+  const payloadBlocks = options.payloadBlocks === true
   const src = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
   const segs: ContentSegment[] = []
   const re = /```([a-zA-Z0-9_-]*)[^\n]*\n([\s\S]*?)```/g
@@ -164,6 +170,7 @@ export function parseAssistantSegments(content: string): ContentSegment[] {
     if (lang === 'chart-json' || lang === 'json') {
       const spec = parseAiChartSpec(body)
       if (spec) segs.push({ type: 'chart', spec, raw: body })
+      else if (payloadBlocks && body) segs.push({ type: 'sql', sql: body, lang: 'json' })
       else segs.push({ type: 'text', text: match[0] })
     } else if (mermaidSpec) {
       segs.push({ type: 'chart', spec: mermaidSpec, raw: body })
@@ -181,6 +188,12 @@ export function parseAssistantSegments(content: string): ContentSegment[] {
       lang === 'http'
     ) {
       if (body) segs.push({ type: 'sql', sql: body })
+    } else if (
+      payloadBlocks &&
+      ['text', 'hex', 'base64', 'plaintext', 'mqtt-sub', 'topic'].includes(lang) &&
+      body
+    ) {
+      segs.push({ type: 'sql', sql: body, lang })
     } else if (body) {
       segs.push({ type: 'text', text: `\`\`\`${lang}\n${body}\n\`\`\`` })
     }

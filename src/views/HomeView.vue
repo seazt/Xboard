@@ -44,6 +44,7 @@ import { ENV_COLOR_PRESETS, useConnOrganizerStore, type ConnFilterKey, type Conn
 import { buildConnList, FILTER_OPTIONS, organizeConnGroups, type ConnGroup, type ConnListItem } from '@/utils/connListModel'
 import { engineMeta, isMysqlFamily, isMqttDraft, isServerDraft, systemDatabaseNames, type ConnDraft, type DbEngine, type ServerKind } from '@/utils/connectionKinds'
 import { defaultMqttExtras, defaultMqttPort } from '@/utils/mqttConfig'
+import { buildMqttAiContext } from '@/utils/mqttAiContext'
 import { useMqttSessionsStore } from '@/stores/mqttSessions'
 import { mergeSshExtras, sshTagIconStyle } from '@/utils/sshConfig'
 
@@ -54,6 +55,7 @@ const router = useRouter()
 const message = useMessage()
 const dialog = useDialog()
 const sessions = useSessionsStore()
+const mqttSessionsStore = useMqttSessionsStore()
 const organizer = useConnOrganizerStore()
 const search = ref('')
 const showWizard = ref(false)
@@ -228,6 +230,7 @@ const databaseOptions = computed<DropdownOption[]>(() =>
 )
 
 const aiDomain = computed<AiDomain>(() => {
+  if (selectedConn.value?.kind === 'mqtt') return 'mqtt'
   if (selectedConn.value?.kind === 'ssh') return 'ssh'
   if (selectedConn.value?.engine === 'redis') return 'redis'
   return 'sql'
@@ -247,11 +250,30 @@ const aiChips = computed<AiChipItem[]>(() => {
     key: 'connection',
     label: conn?.name || '未选择连接',
     title: conn?.subtitle || '选择连接',
-    icon: conn?.kind === 'ssh' ? 'desktop' : conn?.engine === 'redis' ? 'key' : 'server',
+    icon: conn?.kind === 'mqtt' ? 'mqtt' : conn?.kind === 'ssh' ? 'desktop' : conn?.engine === 'redis' ? 'key' : 'server',
     options: connectionOptions.value,
     emit: 'connection',
   }
   if (!conn) return [connChip]
+  if (conn.kind === 'mqtt') {
+    const state = mqttSessionsStore.states[conn.id]
+    const status = !state
+      ? '未连接'
+      : state.status === 'connected'
+        ? `已连接 · ${state.subs.length} 个订阅`
+        : state.status === 'connecting'
+          ? '连接中…'
+          : '未连接'
+    return [
+      connChip,
+      {
+        key: 'mqtt-status',
+        label: status,
+        title: conn.subtitle,
+        icon: 'mqtt',
+      },
+    ]
+  }
   if (conn.kind === 'ssh') {
     const profile = sessions.ftpProfiles.find((item) => item.id === conn.id)
     const user = profile?.username?.trim() || 'root'
@@ -290,10 +312,46 @@ const aiChips = computed<AiChipItem[]>(() => {
   ]
 })
 
+function applyHomeMqttPublish(payload: { text: string; format: 'json' | 'text' | 'hex' }) {
+  const conn = selectedConn.value
+  if (!conn || conn.kind !== 'mqtt') return
+  const id = conn.id
+  if (!mqttSessionsStore.openIds.includes(id) || !mqttSessionsStore.states[id]) {
+    message.info('请先双击连接进入 MQTT 工作台并连接，再填入发布内容')
+    return
+  }
+  mqttSessionsStore.fillPublish(id, payload)
+  message.success('已填入发布框，确认主题和内容后手动发送')
+}
+
+function applyHomeMqttSubscribe(topics: string[]) {
+  const conn = selectedConn.value
+  if (!conn || conn.kind !== 'mqtt') return
+  const id = conn.id
+  if (!mqttSessionsStore.openIds.includes(id) || !mqttSessionsStore.states[id]) {
+    message.info('请先双击连接进入 MQTT 工作台并连接，再添加订阅')
+    return
+  }
+  const qos = sessions.getMqttProfile(id)?.mqtt.defaultQos ?? 0
+  let added = 0
+  let duplicated = 0
+  for (const topic of topics) {
+    const err = mqttSessionsStore.subscribeTopic(id, topic, qos)
+    if (!err) added++
+    else if (/已在订阅列表/.test(err)) duplicated++
+  }
+  if (added) message.success(`已添加 ${added} 个订阅（QoS ${qos}）`)
+  else if (duplicated) message.info('推荐主题已在订阅列表中')
+}
+
 const aiContext = computed(() => {
   const conn = selectedConn.value
   if (!conn) return '尚未选中连接。请先在左侧选择一个连接。'
   const kind = conn.engine ? engineMeta(conn.engine).name : sshKindLabel[conn.sshKind || 'ssh']
+  if (conn.kind === 'mqtt') {
+    const profile = sessions.getMqttProfile(conn.id)
+    return buildMqttAiContext(profile, mqttSessionsStore.states[conn.id])
+  }
   if (conn.kind === 'ssh') {
     const host = sshPublicHost.value
     return [
@@ -648,8 +706,6 @@ watch(
   },
   { immediate: true },
 )
-
-const mqttSessionsStore = useMqttSessionsStore()
 
 function enterWorkspace(item: HomeConn) {
   organizer.touchLastUsed(item.id)
@@ -1432,13 +1488,17 @@ onUnmounted(() => {
           :host-address="sshPublicHost"
           :database="aiDomain === 'ssh' ? selectedConn?.subtitle : selectedDb"
           :tables="homeTables"
-          :execute-readonly="executeReadonlyForAi"
+          :execute-readonly="aiDomain === 'mqtt' ? undefined : executeReadonlyForAi"
+          :can-apply-publish="aiDomain === 'mqtt'"
+          :can-apply-subscribe="aiDomain === 'mqtt'"
           hide-dock-controls
           show-chips
           @pick-connection="pickConnection"
           @pick-database="pickDatabase"
           @apply-sql="applyHomeSql"
           @run-sql="runHomeSql"
+          @apply-publish="applyHomeMqttPublish"
+          @apply-subscribe="applyHomeMqttSubscribe"
         >
           <template #welcome="{ insert }">
             <HomeAssistant :domain="aiDomain" :selected="!!selectedConn" @prompt="insert" />
