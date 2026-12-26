@@ -27,6 +27,7 @@ import {
   type RegistrationProof,
 } from '@/api'
 import { useSessionsStore } from '@/stores/sessions'
+import { commCloudSync, type CommCloudSyncStrategy } from '@/api/comm'
 
 const TOKEN_KEY = 'xb-cloud-token'
 const MODE_KEY = 'xb-data-mode'
@@ -439,23 +440,62 @@ export const useCloudStore = defineStore('cloud', () => {
   }
 
   const syncStatus = ref('')
-  async function syncAll(passphrase?: string) {
+
+  /** 通信连接配置 + 指令库云同步（并入统一口令同步流程）；冲突时抛 COMM_SYNC_CONFLICT: 由 UI 确认后重试 */
+  async function syncComm(passphrase?: string, strategy: CommCloudSyncStrategy = 'merge') {
     const token = user.value?.token
     const owner = String(user.value?.id)
     if (!token || dataMode.value !== 'cloud') throw new Error('请登录并启用云端数据')
     return withBusy(async () => {
-      syncStatus.value = '正在同步连接…'
       try {
-        const count = await syncProfiles(token, owner, passphrase)
-        if (String(user.value?.id) !== owner) return
+        const { useCommSessionsStore } = await import('@/stores/commSessions')
+        const comm = useCommSessionsStore()
+        await comm.flushPersistence()
+        const res = await commCloudSync(token, owner, passphrase, strategy)
+        if (String(user.value?.id) !== owner) return res
+        await comm.reloadFromSqlite()
+        syncStatus.value = `通信已同步：${res.profileCount} 条配置、${res.commandCount} 条指令`
+        return res
+      } catch (e) {
+        throw new Error(String(e).replace(/^Error:\s*/, ''))
+      }
+    })
+  }
+
+  async function syncAll(passphrase?: string, opts?: { interactiveComm?: boolean }) {
+    const token = user.value?.token
+    const owner = String(user.value?.id)
+    if (!token || dataMode.value !== 'cloud') throw new Error('请登录并启用云端数据')
+    return withBusy(async () => {
+      syncStatus.value = '正在同步…'
+      let count = 0
+      try {
+        count = await syncProfiles(token, owner, passphrase)
+        if (String(user.value?.id) !== owner) return count
         await useSessionsStore().reloadProfiles(owner)
         syncedAt.value = Date.now()
-        syncStatus.value = `已加密同步 ${count} 条连接`
-        return count
       } catch (e) {
         if (String(user.value?.id) === owner) syncStatus.value = String(e)
         throw e
       }
+      // 通信数据与连接配置共用同一口令一起同步；自动后台同步失败时只保留数据库同步结果，不弹窗打扰
+      try {
+        const res = await syncComm(passphrase, 'merge')
+        syncStatus.value = `已加密同步 ${count} 条连接、${res.profileCount} 条通信配置、${res.commandCount} 条指令`
+      } catch (ce) {
+        if (String(user.value?.id) === owner) {
+          const msg = String(ce instanceof Error ? ce.message : ce)
+          if (opts?.interactiveComm) {
+            syncStatus.value = `已加密同步 ${count} 条数据库连接（通信配置待确认）`
+            throw new Error(msg)
+          }
+          syncStatus.value = `已加密同步 ${count} 条连接`
+          if (msg.includes('COMM_SYNC_CONFLICT:')) {
+            syncStatus.value += '（通信配置两端有冲突，请点击「同步连接」手动确认）'
+          }
+        }
+      }
+      return count
     })
   }
 
@@ -502,6 +542,7 @@ export const useCloudStore = defineStore('cloud', () => {
     deleteAccount,
     redeem,
     syncStatus,
+    syncComm,
     syncAll,
   }
 })

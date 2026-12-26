@@ -56,6 +56,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   edit: [profile: CommProfile]
   reconnect: [profileId: string]
+  disconnect: [profileId: string]
 }>()
 
 const comm = useCommSessionsStore()
@@ -68,6 +69,7 @@ const session = computed(() => comm.states[props.profileId])
 const isTcpServer = computed(() => profile.value?.kind === 'tcp-server')
 const isSerial = computed(() => profile.value?.kind === 'serial')
 const isConnected = computed(() => session.value?.status === 'connected')
+const isConnecting = computed(() => comm.statusOf(props.profileId) === 'connecting')
 
 const statusLine = computed(() => {
   const p = profile.value
@@ -969,6 +971,7 @@ interface RowCacheEntry {
   time: number
   part: { main: string; crc: string }
   ascii: string
+  asciiSegs: { text: string; sep: boolean }[]
   clean: string
   hay: string
 }
@@ -987,6 +990,20 @@ function getRowCache(it: CommFrameItem): RowCacheEntry {
     ? { main: bytesToHex(mainBytes), crc: bytesToHex(bytes.slice(-2)) }
     : { main: it.bytesHex, crc: '' }
   const ascii = mainBytes.map((b) => (b >= 0x20 && b <= 0x7e ? String.fromCharCode(b) : '.')).join('')
+  // ASCII 列紧凑显示：行首不可打印头省略，中间连续不可打印字节合并为一个浅灰间隔点，纯二进制帧显示 —
+  // 完整逐字节 ASCII 保留在悬停 title 中，帧详情十六进制视图仍逐字节对齐
+  const asciiSegs: { text: string; sep: boolean }[] = []
+  let inPrintable = false
+  for (const b of mainBytes) {
+    const p = b >= 0x20 && b <= 0x7e
+    if (p !== inPrintable) {
+      asciiSegs.push({ text: p ? String.fromCharCode(b) : '·', sep: !p })
+      inPrintable = p
+    } else if (p && asciiSegs.length) {
+      asciiSegs[asciiSegs.length - 1].text += String.fromCharCode(b)
+    }
+  }
+  if (!asciiSegs.some((s) => !s.sep && s.text.trim().length > 0)) asciiSegs.length = 0
   const entry: RowCacheEntry = {
     bytesHex: it.bytesHex,
     summary: it.summary,
@@ -994,6 +1011,7 @@ function getRowCache(it: CommFrameItem): RowCacheEntry {
     time: it.time,
     part,
     ascii,
+    asciiSegs,
     clean: crcFrame && it.crcOk === true ? it.summary.replace(/^CRC ✓\s*/, '') : it.summary,
     hay: `${it.bytesHex} ${it.summary} ${it.time}`.toLowerCase(),
   }
@@ -1011,6 +1029,10 @@ function hexPart(it: CommFrameItem): { main: string; crc: string } {
 
 function asciiText(it: CommFrameItem): string {
   return getRowCache(it).ascii
+}
+
+function asciiSegs(it: CommFrameItem): { text: string; sep: boolean }[] {
+  return getRowCache(it).asciiSegs
 }
 
 const textCellCache = new WeakMap<CommFrameItem, { bytesHex: string; enc: string; text: string }>()
@@ -1102,8 +1124,15 @@ function onDisconnectClient(clientId: string) {
           <button class="sig-pill" :class="{ on: session.rts }" title="切换串口 RTS 信号" @click="comm.setSerialLines(profileId, 'rts')">RTS</button>
         </template>
         <NButton size="tiny" quaternary @click="emit('edit', profile)">参数</NButton>
-        <NButton size="tiny" quaternary :type="isConnected ? 'default' : 'primary'" @click="emit('reconnect', profileId)">
-          {{ isConnected ? '重连' : '连接' }}
+        <NButton
+          size="tiny"
+          quaternary
+          :type="isConnected ? 'error' : 'primary'"
+          :loading="isConnecting"
+          :disabled="isConnecting"
+          @click="isConnected ? emit('disconnect', profileId) : emit('reconnect', profileId)"
+        >
+          {{ isConnecting ? '连接中' : isConnected ? '断开连接' : '连接' }}
         </NButton>
       </div>
     </div>
@@ -1222,7 +1251,13 @@ function onDisconnectClient(clientId: string) {
                 <span v-else class="sys-dash">── 系统消息 ──</span>
               </div>
               <div v-if="session.viewMode === 'hex-ascii'" class="c-ascii" :title="it.dir !== 'sys' ? asciiText(it) : ''">
-                {{ it.dir !== 'sys' ? asciiText(it) : '—' }}
+                <template v-if="it.dir !== 'sys'">
+                  <template v-if="asciiSegs(it).length">
+                    <span v-for="(seg, si) in asciiSegs(it)" :key="si" :class="seg.sep ? 'ascii-sep' : 'ascii-print'">{{ seg.text }}</span>
+                  </template>
+                  <span v-else class="ascii-none">—</span>
+                </template>
+                <span v-else class="ascii-none">—</span>
               </div>
               <div class="c-sum" :title="it.summary">
                 <span class="sum-text">{{ cleanSummary(it) }}</span>
@@ -1896,6 +1931,9 @@ function onDisconnectClient(clientId: string) {
   padding-right: 12px;
   letter-spacing: 0.4px;
 }
+.ascii-print { color: var(--xb-text); }
+.ascii-sep { color: var(--xb-text-muted); opacity: 0.65; }
+.ascii-none { color: var(--xb-text-muted); opacity: 0.55; }
 .c-sum { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
 .sum-text { color: var(--xb-text-secondary); }
 .stream-row.err .sum-text { color: #d03050; }

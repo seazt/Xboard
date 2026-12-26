@@ -1221,6 +1221,7 @@ async function route(req: Req, res: Res, path: string, method: string, query: UR
       await pool.query(`DELETE FROM xb_admin_sessions WHERE user_id = ?`, [userId])
       await pool.query(`DELETE FROM xb_sessions WHERE user_id = ?`, [userId])
       await pool.query(`DELETE FROM xb_sync_state WHERE user_id = ?`, [userId])
+      await pool.query(`DELETE FROM xb_comm_sync_blobs WHERE user_id = ?`, [userId]).catch(() => undefined)
       await pool.query(`DELETE FROM xb_connections WHERE user_id = ?`, [userId])
       await pool.query(`DELETE FROM xb_users WHERE id = ?`, [userId])
       send(res, 200, { ok: true })

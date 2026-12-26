@@ -312,6 +312,63 @@ export const useCommSessionsStore = defineStore('commSessions', () => {
     }, 350)
   }, { deep: true })
 
+  /** 云同步前立即把内存里尚未到防抖时间的修改写进 SQLite，避免合并读到旧数据 */
+  async function flushPersistence() {
+    if (!IS_TAURI || !persistToSqlite) return
+    if (profileSaveDebounce != null) {
+      window.clearTimeout(profileSaveDebounce)
+      profileSaveDebounce = null
+    }
+    if (cmdSaveDebounce != null) {
+      window.clearTimeout(cmdSaveDebounce)
+      cmdSaveDebounce = null
+    }
+    await Promise.all([
+      commApi.commSaveProfiles(profiles.value),
+      commApi.commSaveCommands(commands.value),
+    ])
+  }
+
+  /** 云同步合并写库后，从 SQLite 重新拉取配置与指令库覆盖前端状态（空列表也如实覆盖） */
+  async function reloadFromSqlite() {
+    if (!IS_TAURI) return
+    if (profileSaveDebounce != null) {
+      window.clearTimeout(profileSaveDebounce)
+      profileSaveDebounce = null
+    }
+    if (cmdSaveDebounce != null) {
+      window.clearTimeout(cmdSaveDebounce)
+      cmdSaveDebounce = null
+    }
+    const dbProfiles = await commApi.commLoadProfiles()
+    const nextProfiles = migrateDefaultViewToHex(
+      dbProfiles
+        .filter((x) => x && typeof x.id === 'string')
+        .map((x) => normalizeCommProfile(x as Partial<CommProfile> & { id: string })),
+    )
+    // 合并结果中被删除的连接，其已打开的工作台标签一并关闭清理
+    const alive = new Set(nextProfiles.map((p) => p.id))
+    for (const id of [...openIds.value]) {
+      if (!alive.has(id)) closeSession(id)
+    }
+    profiles.value = nextProfiles
+    if (!nextProfiles.some((p) => p.id === selectedProfileId.value)) {
+      selectedProfileId.value = nextProfiles[0]?.id ?? null
+    }
+
+    const dbCmds = await commApi.commLoadCommands()
+    commands.value = dbCmds
+      .filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string' && typeof x.text === 'string')
+      .map((x) => ({
+        id: String(x.id),
+        name: String(x.name),
+        format: x.format === 'text' ? 'text' : 'hex',
+        text: String(x.text),
+        desc: typeof x.desc === 'string' ? x.desc : '',
+      }))
+    persistToSqlite = true
+  }
+
   function getProfile(id: string | null | undefined): CommProfile | undefined {
     return id ? profiles.value.find((p) => p.id === id) : undefined
   }
@@ -1591,6 +1648,8 @@ export const useCommSessionsStore = defineStore('commSessions', () => {
     selectedProfileId,
     pendingOpenId,
     getProfile,
+    flushPersistence,
+    reloadFromSqlite,
     saveProfile,
     removeProfile,
     requestOpen,

@@ -2,6 +2,7 @@ mod commands;
 mod framing;
 pub(crate) mod manager;
 mod store;
+pub(crate) mod sync;
 mod types;
 
 pub use commands::*;

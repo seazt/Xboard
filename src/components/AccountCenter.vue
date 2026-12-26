@@ -44,6 +44,7 @@ import { useCloudStore } from '@/stores/cloud'
 import { useSessionsStore } from '@/stores/sessions'
 import { useSettingsStore } from '@/stores/settings'
 import TermsModal from '@/components/TermsModal.vue'
+import type { CommCloudSyncStrategy } from '@/api/comm'
 
 const props = defineProps<{ show: boolean }>()
 const emit = defineEmits<{ 'update:show': [boolean]; logout: [] }>()
@@ -691,15 +692,47 @@ function clearSyncFields() {
   syncRepeat.value = ''
 }
 watch([() => props.show, () => cloud.user?.id, nav], clearSyncFields)
+const commConflictOpen = ref(false)
+const commConflictText = ref('')
+const commConflictBusy = ref(false)
+const pendingCommPassphrase = ref<string | undefined>(undefined)
+
 async function syncConnections() {
   if (syncSecret.value !== syncRepeat.value) return message.warning('两次口令不一致')
+  const pass = syncSecret.value || undefined
   try {
-    await cloud.syncAll(syncSecret.value || undefined)
-    message.success('连接同步完成')
+    await cloud.syncAll(pass, { interactiveComm: true })
+    message.success('同步完成')
   } catch (e) {
-    message.warning(String(e))
+    const msg = String(e).replace(/^Error:\s*/, '')
+    if (msg.includes('COMM_SYNC_CONFLICT:')) {
+      pendingCommPassphrase.value = pass
+      commConflictText.value = msg.replace(/^.*?COMM_SYNC_CONFLICT:/, '')
+      commConflictOpen.value = true
+    } else {
+      message.warning(msg)
+    }
   } finally {
     clearSyncFields()
+  }
+}
+
+async function resolveCommConflict(strategy: CommCloudSyncStrategy) {
+  commConflictBusy.value = true
+  try {
+    const res = await cloud.syncComm(pendingCommPassphrase.value, strategy)
+    commConflictOpen.value = false
+    message.success(`通信数据已同步：${res.profileCount} 条配置、${res.commandCount} 条指令`)
+  } catch (e) {
+    const msg = String(e).replace(/^Error:\s*/, '')
+    commConflictText.value = msg.replace(/^.*?COMM_SYNC_CONFLICT:/, '')
+    if (!msg.includes('COMM_SYNC_CONFLICT:')) {
+      commConflictOpen.value = false
+      message.warning(msg)
+    }
+  } finally {
+    commConflictBusy.value = false
+    pendingCommPassphrase.value = undefined
   }
 }
 
@@ -916,7 +949,7 @@ async function submitDelete() {
           </button>
           <section v-if="cloud.loggedIn && cloud.dataMode === 'cloud'" style="display:grid;gap:8px;margin:16px 0">
             <strong>连接加密同步</strong>
-            <small>首次同步会加密迁移云端已有凭据。请设置独立口令并妥善保管，各设备使用同一口令，忘记后无法从云端找回。此设备会保存受本机密钥保护的同步密钥。</small>
+            <small>数据库连接和通信配置、指令库用同一口令一起加密同步（串口号保留本机设置）。首次请设置至少 12 位口令并妥善保管，各设备使用同一口令。</small>
             <NInput type="password" v-model:value="syncSecret" placeholder="同步口令（至少 12 位，已设置可留空）" />
             <NInput v-if="syncSecret" type="password" v-model:value="syncRepeat" placeholder="再次输入同步口令" />
             <NButton :loading="cloud.busy" @click="syncConnections">同步连接</NButton>
@@ -1283,6 +1316,18 @@ async function submitDelete() {
     </div>
   </NModal>
   <TermsModal v-model:show="termsOpen" />
+
+  <NModal v-model:show="commConflictOpen" preset="card" title="通信数据存在两端修改冲突" style="width: 520px" :bordered="false" :closable="!commConflictBusy" :mask-closable="false">
+    <div style="display:grid;gap:12px;font-size:13px;line-height:1.6">
+      <p style="margin:0">{{ commConflictText }}</p>
+      <small style="opacity:.72">建议：日常设备选「保留本机」则本机为准上传；换电脑取另一台数据选「采用云端」则以云端覆盖本机冲突项。</small>
+      <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap">
+        <NButton :disabled="commConflictBusy" @click="commConflictOpen = false">暂不处理</NButton>
+        <NButton :loading="commConflictBusy" @click="resolveCommConflict('keep-remote')">采用云端</NButton>
+        <NButton type="primary" :loading="commConflictBusy" @click="resolveCommConflict('keep-local')">保留本机</NButton>
+      </div>
+    </div>
+  </NModal>
 </template>
 
 <style scoped>

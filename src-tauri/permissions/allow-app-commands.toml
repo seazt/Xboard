@@ -206,4 +206,5 @@ commands.allow = [
   "comm_save_profiles",
   "comm_load_commands",
   "comm_save_commands",
+  "comm_cloud_sync",
 ]

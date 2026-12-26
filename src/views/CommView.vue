@@ -293,6 +293,7 @@ onBeforeUnmount(() => {
             :profile-id="pid"
             @edit="openEditProfile"
             @reconnect="openSession"
+            @disconnect="(id: string) => comm.disconnectOnly(id)"
           />
 
           <div v-if="!openProfiles.length" class="comm-welcome">

@@ -151,6 +151,14 @@ export async function ensureCloudSchema(pool: mysql.Pool) {
   await pool.query(`CREATE TABLE IF NOT EXISTS xb_sync_state (
     user_id BIGINT PRIMARY KEY, marker MEDIUMTEXT NOT NULL
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
+  await pool.query(`CREATE TABLE IF NOT EXISTS xb_comm_sync_blobs (
+    user_id BIGINT PRIMARY KEY,
+    sync_blob MEDIUMTEXT NOT NULL,
+    updated_at BIGINT NOT NULL DEFAULT 0
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch((err) => {
+    // 新增表初始化失败绝不阻塞整站 ensureSchema（影响广告/登录/原云同步等全部接口）
+    console.error('[xboard-web] 初始化通信云同步表失败（仅通信云同步不可用）:', err?.message || err)
+  })
   await pool.query(`ALTER TABLE xb_sessions ADD COLUMN device_name VARCHAR(120) DEFAULT ''`).catch(() => undefined)
   await pool.query(`ALTER TABLE xb_sessions ADD COLUMN platform VARCHAR(32) DEFAULT ''`).catch(() => undefined)
   await pool.query(`ALTER TABLE xb_sessions ADD COLUMN last_seen DATETIME DEFAULT NULL`).catch(() => undefined)
@@ -585,6 +593,7 @@ export async function routeCloud(
       await conn.beginTransaction()
       await conn.query(`DELETE FROM xb_sessions WHERE user_id = ?`, [user.id])
       await conn.query(`DELETE FROM xb_sync_state WHERE user_id = ?`, [user.id])
+      await conn.query(`DELETE FROM xb_comm_sync_blobs WHERE user_id = ?`, [user.id]).catch(() => undefined)
       await conn.query(`DELETE FROM xb_connections WHERE user_id = ?`, [user.id])
       await conn.query(`DELETE FROM xb_notes WHERE user_id = ?`, [user.id])
       await conn.query(`UPDATE xb_orders SET user_id = NULL WHERE user_id = ?`, [user.id]).catch(() => undefined)
@@ -887,6 +896,63 @@ export async function routeCloud(
       }
       await conn.commit()
       send(res, 200, { count: profiles.length })
+    } catch (err) {
+      await conn.rollback()
+      throw err
+    } finally {
+      conn.release()
+    }
+    return true
+  }
+
+  // 通信调试：连接配置 + 指令库云端同步。服务端只存整包端到端密文（不含任何明文连接参数），
+  // 合并、删除墓碑与冲突判断全部在桌面端完成；revision 乐观锁防止两台设备同时写互相覆盖。
+  if ((method === 'GET' && path === '/api/cloud/comm-sync/pull') ||
+      (method === 'POST' && path === '/api/cloud/comm-sync/push')) {
+    const user = await requireUser(pool, req)
+    const body = method === 'POST' ? await readBody(req, 10 * 1024 * 1024) : null
+    if (method === 'GET') {
+      const [rows] = await pool.query<mysql.RowDataPacket[]>(
+        'SELECT sync_blob FROM xb_comm_sync_blobs WHERE user_id = ?',
+        [user.id],
+      )
+      const blob = rows[0]?.sync_blob != null ? String(rows[0].sync_blob) : null
+      const revision = sha256Hex(JSON.stringify([user.id, blob]))
+      send(res, 200, { owner: String(user.id), revision, blob })
+      return true
+    }
+    const conn = await pool.getConnection()
+    try {
+      await conn.beginTransaction()
+      const [owners] = await conn.query<mysql.RowDataPacket[]>('SELECT id FROM xb_users WHERE id=? FOR UPDATE', [user.id])
+      if (!owners.length) {
+        await conn.rollback()
+        send(res, 404, { message: '账号不存在' })
+        return true
+      }
+      const [rows] = await conn.query<mysql.RowDataPacket[]>(
+        'SELECT sync_blob FROM xb_comm_sync_blobs WHERE user_id=? FOR UPDATE',
+        [user.id],
+      )
+      const currentBlob = rows[0]?.sync_blob != null ? String(rows[0].sync_blob) : null
+      const currentRevision = sha256Hex(JSON.stringify([user.id, currentBlob]))
+      if (body.owner !== String(user.id) || body.revision !== currentRevision) {
+        await conn.rollback()
+        send(res, 409, { message: '其他设备已更新通信数据，请重新同步' })
+        return true
+      }
+      if (typeof body.blob !== 'string' || !body.blob.startsWith('e2ee:v2:') || body.blob.length > 8_000_000) {
+        await conn.rollback()
+        send(res, 400, { message: '通信同步加密数据格式或长度不符合要求，未保存' })
+        return true
+      }
+      const nextRevision = sha256Hex(JSON.stringify([user.id, body.blob]))
+      await conn.query(
+        'INSERT INTO xb_comm_sync_blobs(user_id, sync_blob, updated_at) VALUES(?,?,?) ON DUPLICATE KEY UPDATE sync_blob=VALUES(sync_blob), updated_at=VALUES(updated_at)',
+        [user.id, body.blob, Date.now()],
+      )
+      await conn.commit()
+      send(res, 200, { ok: true, revision: nextRevision })
     } catch (err) {
       await conn.rollback()
       throw err

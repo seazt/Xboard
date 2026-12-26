@@ -170,6 +170,12 @@ CREATE TABLE IF NOT EXISTS xb_sync_state (
   marker MEDIUMTEXT NOT NULL COMMENT '加密同步标记，包含连接ID列表和删除记录'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='用户连接的加密同步状态';
 
+CREATE TABLE IF NOT EXISTS xb_comm_sync_blobs (
+  user_id BIGINT PRIMARY KEY COMMENT '用户ID，每个账号一条记录',
+  sync_blob MEDIUMTEXT NOT NULL COMMENT '通信配置与指令库的端到端加密快照（含删除墓碑）',
+  updated_at BIGINT NOT NULL DEFAULT 0 COMMENT '最后更新时间戳（毫秒）'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='通信调试配置的加密云同步快照';
+
 CREATE TABLE IF NOT EXISTS xb_notes (
   id VARCHAR(64) NOT NULL COMMENT '用户范围内的笔记或目录ID',
   user_id BIGINT NOT NULL COMMENT '所属用户ID',

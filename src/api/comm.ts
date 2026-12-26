@@ -143,3 +143,26 @@ export function onCommState(cb: (e: CommStateEvent) => void): Promise<UnlistenFn
 export function onCommClients(cb: (e: CommClientsEvent) => void): Promise<UnlistenFn> {
   return listen<CommClientsEvent>('comm://clients', (ev) => cb(ev.payload))
 }
+
+export type CommCloudSyncStrategy = 'merge' | 'keep-local' | 'keep-remote'
+
+export interface CommCloudSyncResult {
+  profileCount: number
+  commandCount: number
+  uploaded: boolean
+}
+
+/** 通信连接配置 + 指令库云端加密同步；strategy 仅在三方合并出现冲突时起作用 */
+export function commCloudSync(
+  token: string,
+  owner: string,
+  passphrase?: string,
+  strategy: CommCloudSyncStrategy = 'merge',
+) {
+  return invoke<CommCloudSyncResult>('comm_cloud_sync', {
+    token,
+    owner,
+    passphrase: passphrase ?? null,
+    strategy,
+  })
+}

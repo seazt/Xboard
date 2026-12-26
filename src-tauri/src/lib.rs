@@ -316,6 +316,7 @@ pub fn run() {
             comm::comm_save_profiles,
             comm::comm_load_commands,
             comm::comm_save_commands,
+            comm::sync::comm_cloud_sync,
         ])
         .build(tauri::generate_context!())
         .expect("启动 Xboard 失败")
