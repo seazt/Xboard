@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
@@ -9,9 +9,11 @@ import {
   FlashOutline,
   FlaskOutline,
   HomeOutline,
+  PulseOutline,
   RadioOutline,
   ServerOutline,
   SettingsOutline,
+  SwapHorizontalOutline,
 } from '@vicons/ionicons5'
 import {
   NIcon,
@@ -50,31 +52,49 @@ const maximized = ref(false)
 let unlistenResize: (() => void) | undefined
 const isTopMenu = computed(() => settingsStore.settings.menu_layout === 'top')
 
-const keepAliveViews = 'HomeView,DatabaseView,RedisView,FtpView,MqttView,ApiView,SoftwareView,TunnelView,NotesView,ToolboxView,SettingsView'
+const keepAliveViews = 'HomeView,DatabaseView,RedisView,FtpView,MqttView,CommView,ApiView,SoftwareView,TunnelView,NotesView,ToolboxView,SettingsView'
 
-const navItems = [
+interface NavItemConfig {
+  label: string
+  key: string
+  icon: Component
+  children?: { label: string; key: string; icon: Component }[]
+}
+
+const navItems: NavItemConfig[] = [
   { label: '首页', key: 'home', icon: HomeOutline },
   { label: '运维', key: 'ftp', icon: DesktopOutline },
   { label: '开发', key: 'database', icon: ServerOutline },
-  { label: 'MQTT', key: 'mqtt', icon: RadioOutline },
-  { label: '测试', key: 'api', icon: FlaskOutline },
+  {
+    label: '调试',
+    key: 'debug-group',
+    icon: PulseOutline,
+    children: [
+      { label: '接口测试', key: 'api', icon: FlaskOutline },
+      { label: 'MQTT 调试', key: 'mqtt', icon: RadioOutline },
+      { label: '通信调试', key: 'comm', icon: SwapHorizontalOutline },
+    ],
+  },
   { label: '软件服务', key: 'software', icon: CubeOutline },
   { label: '工具箱', key: 'tools', icon: ConstructOutline },
 ]
 
 const settingsItem = { label: '设置', key: 'settings', icon: SettingsOutline }
 
-const menuOptions: MenuOption[] = [...navItems, settingsItem].map((item) => ({
-  label: item.label,
-  key: item.key,
-  icon: () => h(NIcon, null, { default: () => h(item.icon) }),
-}))
+function toMenuOption(item: NavItemConfig | typeof settingsItem): MenuOption {
+  const option: MenuOption = {
+    label: item.label,
+    key: item.key,
+    icon: () => h(NIcon, null, { default: () => h(item.icon) }),
+  }
+  if ('children' in item && item.children?.length) {
+    option.children = item.children.map(toMenuOption)
+  }
+  return option
+}
 
-const siderMenuOptions: MenuOption[] = navItems.map((item) => ({
-  label: item.label,
-  key: item.key,
-  icon: () => h(NIcon, null, { default: () => h(item.icon) }),
-}))
+const menuOptions: MenuOption[] = [...navItems, settingsItem].map(toMenuOption)
+const siderMenuOptions: MenuOption[] = navItems.map(toMenuOption)
 
 const activeKey = computed(() => {
   const name = (route.name as string) || 'home'
@@ -87,6 +107,11 @@ const highlightKey = computed(() => pendingKey.value || activeKey.value)
 
 function navigate(key: string) {
   if (typeof key !== 'string' || !key) return
+  const navGroup = navItems.find((n) => n.key === key && n.children?.length)
+  if (navGroup?.children?.length) {
+    const fallback = navGroup.children.find((c) => c.key === lastDebugChildKey.value)?.key || navGroup.children[0].key
+    key = fallback
+  }
   if (activeKey.value === key) {
     pendingKey.value = null
     return
@@ -171,6 +196,17 @@ const STATUS_HINTS: Record<string, string[]> = {
     '登录后可以把连接同步到云端',
     '关闭窗口时可以选择最小化到托盘',
   ],
+  comm: [
+    '支持串口、TCP 客户端、TCP 服务端与 UDP 四类通道',
+    '双击连接进入工作台，桌面端使用真实串口与 Socket 收发',
+    '内置 Modbus RTU / TCP 组帧解析与 CRC 校验工具',
+    '右键连接可编辑、断开或删除',
+  ],
+  mqtt: [
+    '连接 MQTT Broker 后可订阅主题、发布消息',
+    '支持主题过滤、保留消息与 QoS 等级设置',
+    '左侧连接列表与串网调试保持一致的交互方式',
+  ],
 }
 
 const statusHints = computed(() => STATUS_HINTS[activeKey.value] || STATUS_HINTS.home)
@@ -214,6 +250,7 @@ async function refreshMaximized() {
 
 function toggleSider() {
   railTip.value = ''
+  hideRailFlyout()
   collapsed.value = !collapsed.value
 }
 
@@ -228,6 +265,65 @@ function showRailTip(event: MouseEvent, label: string) {
 
 function hideRailTip() {
   railTip.value = ''
+}
+
+// 折叠图标栏：「调试」分组悬停浮出二级菜单（点击图标跳回该组上次使用的子页）
+const lastDebugChildKey = ref<string>('api')
+const railFlyoutItem = ref<NavItemConfig | null>(null)
+const railFlyoutStyle = ref<Record<string, string>>({})
+let railFlyoutTimer: number | undefined
+
+watch(
+  activeKey,
+  (k) => {
+    const grp = navItems.find((n) => n.children?.some((c) => c.key === k))
+    if (grp?.children?.some((c) => c.key === k)) lastDebugChildKey.value = k
+    hideRailFlyout()
+  },
+  { immediate: true },
+)
+
+function isNavItemActive(item: NavItemConfig): boolean {
+  return item.key === highlightKey.value || Boolean(item.children?.some((c) => c.key === highlightKey.value))
+}
+
+function showRailFlyout(item: NavItemConfig, event: MouseEvent) {
+  if (railFlyoutTimer != null) {
+    window.clearTimeout(railFlyoutTimer)
+    railFlyoutTimer = undefined
+  }
+  railTip.value = ''
+  const wrap = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  railFlyoutItem.value = item
+  railFlyoutStyle.value = {
+    top: `${Math.max(8, Math.round(wrap.top - 5))}px`,
+    left: `${Math.round(wrap.right + 6)}px`,
+  }
+}
+
+function scheduleHideRailFlyout() {
+  if (railFlyoutTimer != null) window.clearTimeout(railFlyoutTimer)
+  railFlyoutTimer = window.setTimeout(() => {
+    railFlyoutItem.value = null
+    railFlyoutTimer = undefined
+  }, 140)
+}
+
+function cancelHideRailFlyout() {
+  if (railFlyoutTimer != null) {
+    window.clearTimeout(railFlyoutTimer)
+    railFlyoutTimer = undefined
+  }
+}
+
+function hideRailFlyout() {
+  cancelHideRailFlyout()
+  railFlyoutItem.value = null
+}
+
+function onRailFlyoutPick(key: string) {
+  hideRailFlyout()
+  navigate(key)
 }
 
 async function toggleMaximize() {
@@ -292,6 +388,7 @@ onUnmounted(() => {
   unlistenResize?.()
   unlistenResize = undefined
   document.removeEventListener('fullscreenchange', refreshMaximized)
+  hideRailFlyout()
   if (hintTimer != null) window.clearInterval(hintTimer)
   if (onboardingTimer != null) window.clearTimeout(onboardingTimer)
   unregisterOnboardingHost?.()
@@ -339,6 +436,7 @@ function startAiResize(e: MouseEvent) {
         <NMenu
           class="top-menu"
           mode="horizontal"
+          trigger="hover"
           :value="highlightKey"
           :options="menuOptions"
           @update:value="navigate"
@@ -369,7 +467,7 @@ function startAiResize(e: MouseEvent) {
         <div class="workspace-page">
           <RouterView v-slot="{ Component }">
             <div class="page-root">
-              <KeepAlive :include="keepAliveViews" :max="9">
+              <KeepAlive :include="keepAliveViews" :max="12">
                 <component :is="Component" :key="String(route.name || 'home')" class="page-view" />
               </KeepAlive>
             </div>
@@ -446,19 +544,38 @@ function startAiResize(e: MouseEvent) {
         </div>
 
         <nav v-if="collapsed" class="icon-rail" data-tour="main-nav">
-          <button
-            v-for="item in navItems"
-            :key="item.key"
-            type="button"
-            class="icon-rail-btn"
-            :class="{ active: highlightKey === item.key }"
-            @mouseenter="showRailTip($event, item.label); prefetchNav(item.key)"
-            @pointerdown="prefetchNav(item.key)"
-            @mouseleave="hideRailTip"
-            @click="navigate(item.key)"
-          >
-            <NIcon :size="20" :component="item.icon" />
-          </button>
+          <template v-for="item in navItems" :key="item.key">
+            <button
+              v-if="!item.children"
+              type="button"
+              class="icon-rail-btn"
+              :class="{ active: highlightKey === item.key }"
+              @mouseenter="showRailTip($event, item.label); prefetchNav(item.key)"
+              @pointerdown="prefetchNav(item.key)"
+              @mouseleave="hideRailTip"
+              @click="navigate(item.key)"
+            >
+              <NIcon :size="20" :component="item.icon" />
+            </button>
+            <div
+              v-else
+              class="icon-rail-group"
+              @mouseenter="showRailFlyout(item, $event)"
+              @mouseleave="scheduleHideRailFlyout"
+            >
+              <button
+                type="button"
+                class="icon-rail-btn"
+                :class="{ active: isNavItemActive(item) }"
+                :aria-label="item.label"
+                :title="item.label"
+                @pointerdown="prefetchNav(lastDebugChildKey)"
+                @click="navigate(lastDebugChildKey)"
+              >
+                <NIcon :size="20" :component="item.icon" />
+              </button>
+            </div>
+          </template>
           <button
             type="button"
             class="icon-rail-btn"
@@ -528,7 +645,7 @@ function startAiResize(e: MouseEvent) {
         <div class="workspace-page">
           <RouterView v-slot="{ Component }">
             <div class="page-root">
-              <KeepAlive :include="keepAliveViews" :max="9">
+              <KeepAlive :include="keepAliveViews" :max="12">
                 <component :is="Component" :key="String(route.name || 'home')" class="page-view" />
               </KeepAlive>
             </div>
@@ -620,6 +737,28 @@ function startAiResize(e: MouseEvent) {
     </div>
   </footer>
   <div v-if="railTip" class="rail-tip" :style="railTipStyle">{{ railTip }}</div>
+  <Teleport to="body">
+    <div
+      v-if="railFlyoutItem"
+      class="rail-flyout"
+      :style="railFlyoutStyle"
+      @mouseenter="cancelHideRailFlyout"
+      @mouseleave="scheduleHideRailFlyout"
+    >
+      <div class="rail-flyout-title">{{ railFlyoutItem.label }}</div>
+      <button
+        v-for="child in railFlyoutItem.children"
+        :key="child.key"
+        type="button"
+        class="rail-flyout-item"
+        :class="{ active: activeKey === child.key }"
+        @click="onRailFlyoutPick(child.key)"
+      >
+        <NIcon :size="16" :component="child.icon" />
+        <span>{{ child.label }}</span>
+      </button>
+    </div>
+  </Teleport>
   <ConnQuickSwitch />
   </div>
 </template>
@@ -688,7 +827,10 @@ function startAiResize(e: MouseEvent) {
   align-items: center;
   min-width: 0;
   gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
+.top-menu-wrap::-webkit-scrollbar { display: none; }
 
 .top-menu {
   flex-shrink: 0;
@@ -697,14 +839,22 @@ function startAiResize(e: MouseEvent) {
 
 .top-menu :deep(.n-menu-item) {
   margin: 0 2px;
+  flex-shrink: 0;
 }
 
 .top-menu :deep(.n-menu-item-content) {
-  padding: 0 14px !important;
+  padding: 0 11px !important;
   border-radius: var(--xb-radius-sm);
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
-.top-menu :deep(.n-menu-item-content:not(.n-menu-item-content--selected) .n-menu-item-content__icon) {
+.top-menu :deep(.n-menu-item-content-header) {
+  white-space: nowrap;
+  overflow: visible;
+}
+
+.top-menu :deep(.n-menu-item-content:not(.n-menu-item-content--selected):not(.n-menu-item-content--child-active) .n-menu-item-content__icon) {
   color: var(--xb-text) !important;
 }
 
@@ -873,6 +1023,12 @@ function startAiResize(e: MouseEvent) {
   flex: 1 1 0;
 }
 
+.icon-rail-group {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .icon-rail-btn {
   width: 40px;
   height: 40px;
@@ -896,6 +1052,81 @@ function startAiResize(e: MouseEvent) {
 .icon-rail-btn.active {
   background: var(--xb-primary-soft);
   color: var(--xb-text);
+}
+
+.rail-flyout {
+  position: fixed;
+  z-index: 3000;
+  min-width: 160px;
+  padding: 5px 6px 6px;
+  border-radius: var(--xb-radius-sm);
+  border: 1px solid var(--xb-border);
+  background: var(--xb-surface);
+  box-shadow: var(--xb-shadow-lg);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: railFlyoutIn 0.14s ease-out;
+}
+
+@keyframes railFlyoutIn {
+  from {
+    opacity: 0;
+    transform: translateX(-3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.rail-flyout-title {
+  font-size: 11px;
+  line-height: 16px;
+  color: var(--xb-text-muted);
+  padding: 3px 8px 6px;
+  margin-bottom: 3px;
+  border-bottom: 1px solid var(--xb-border-soft);
+}
+
+.rail-flyout-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 34px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--xb-text-secondary);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.rail-flyout-item :deep(.n-icon) {
+  color: var(--xb-text-muted);
+}
+
+.rail-flyout-item:hover {
+  background: var(--xb-primary-soft);
+  color: var(--xb-text);
+}
+
+.rail-flyout-item:hover :deep(.n-icon) {
+  color: var(--xb-text);
+}
+
+.rail-flyout-item.active {
+  background: var(--xb-primary-soft);
+  color: var(--xb-primary);
+  font-weight: 600;
+}
+
+.rail-flyout-item.active :deep(.n-icon) {
+  color: var(--xb-primary);
 }
 
 .rail-tip {

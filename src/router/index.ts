@@ -8,6 +8,7 @@ const loadDatabase = () => import('@/views/DatabaseView.vue')
 const loadRedis = () => import('@/views/RedisView.vue')
 const loadFtp = () => import('@/views/FtpView.vue')
 const loadMqtt = () => import('@/views/MqttView.vue')
+const loadComm = () => import('@/views/CommView.vue')
 const loadApi = () => import('@/views/ApiView.vue')
 const loadSoftware = () => import('@/views/SoftwareView.vue')
 const loadTunnel = () => import('@/views/TunnelView.vue')
@@ -21,6 +22,7 @@ const NAV_LOADERS: Record<string, () => Promise<unknown>> = {
   redis: loadRedis,
   ftp: loadFtp,
   mqtt: loadMqtt,
+  comm: loadComm,
   api: loadApi,
   software: loadSoftware,
   tunnel: loadTunnel,
@@ -75,6 +77,11 @@ const routes: RouteRecordRaw[] = [
         component: loadMqtt,
       },
       {
+        path: 'comm',
+        name: 'comm',
+        component: loadComm,
+      },
+      {
         path: 'api',
         name: 'api',
         component: loadApi,
@@ -118,6 +125,8 @@ const PAGE_NAMES: Record<string, string> = {
   database: '开发',
   redis: 'Redis',
   ftp: '运维',
+  mqtt: 'MQTT',
+  comm: '通信调试',
   api: '测试',
   software: '软件服务',
   tunnel: '内网穿透',

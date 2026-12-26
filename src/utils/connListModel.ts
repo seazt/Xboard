@@ -1,6 +1,7 @@
 import type { useSessionsStore } from '@/stores/sessions'
 import { engineMeta, type DbEngine } from '@/utils/connectionKinds'
 import { mqttAddressLabel } from '@/utils/mqttConfig'
+import { COMM_KIND_LABEL, commAddressLabel, commProtocolLabel, type CommKind, type CommProfile } from '@/utils/commConfig'
 import type { useConnOrganizerStore, ConnFilterKey } from '@/stores/connOrganizer'
 
 export const SSH_KIND_LABEL: Record<string, string> = {
@@ -15,7 +16,8 @@ export interface ConnListItem {
   id: string
   name: string
   subtitle: string
-  kind: 'db' | 'ssh' | 'mqtt'
+  kind: 'db' | 'ssh' | 'mqtt' | 'comm'
+  commKind?: CommKind
   engine?: DbEngine
   sshKind?: string
   connected: boolean
@@ -40,6 +42,7 @@ export const FILTER_OPTIONS: { key: ConnFilterKey; label: string }[] = [
   { key: 'server', label: '服务器' },
   { key: 'database', label: '数据库' },
   { key: 'mqtt', label: 'MQTT' },
+  { key: 'comm', label: '通信调试' },
   { key: 'redis', label: 'Redis' },
   { key: 'serial', label: '串口' },
 ]
@@ -48,6 +51,7 @@ const AUTO_GROUP_ORDER: { key: string; label: string }[] = [
   { key: 'auto:server', label: '服务器 SSH' },
   { key: 'auto:database', label: '数据库' },
   { key: 'auto:mqtt', label: 'MQTT' },
+  { key: 'auto:comm', label: '通信调试' },
   { key: 'auto:redis', label: 'Redis' },
   { key: 'auto:serial', label: '串口' },
 ]
@@ -121,6 +125,25 @@ export function buildConnList(sessions: ReturnType<typeof useSessionsStore>): Co
   return [...mysql, ...extra, ...redis, ...mqtt, ...ssh]
 }
 
+export function buildCommConnItems(comm: {
+  profiles: CommProfile[]
+  statusOf: (id: string) => 'connecting' | 'connected' | 'disconnected'
+}): ConnListItem[] {
+  return comm.profiles.map((p) => ({
+    id: p.id,
+    name: p.name,
+    subtitle: commAddressLabel(p),
+    kind: 'comm' as const,
+    commKind: p.kind,
+    kindLabel: COMM_KIND_LABEL[p.kind],
+    category: 'comm' as const,
+    autoGroupKey: 'auto:comm',
+    autoGroupLabel: '通信调试',
+    connected: comm.statusOf(p.id) === 'connected',
+    note: `${commProtocolLabel(p)}${p.note ? ' · ' + p.note : ''}`,
+  }))
+}
+
 export function groupLabelOf(item: ConnListItem, customGroup: string) {
   return customGroup || item.autoGroupLabel
 }
@@ -128,7 +151,7 @@ export function groupLabelOf(item: ConnListItem, customGroup: string) {
 export function matchesConnSearch(item: ConnListItem, groupLabel: string, rawQuery: string) {
   const q = rawQuery.trim().toLowerCase()
   if (!q) return true
-  const categoryLabel = item.category === 'server' ? '服务器' : item.category === 'serial' ? '串口' : item.category === 'redis' ? 'redis' : item.category === 'mqtt' ? 'mqtt 物联网' : '数据库'
+  const categoryLabel = item.category === 'server' ? '服务器' : item.category === 'serial' ? '串口' : item.category === 'comm' ? '通信调试 网口 tcp udp modbus' : item.category === 'redis' ? 'redis' : item.category === 'mqtt' ? 'mqtt 物联网' : '数据库'
   const haystack = [
     item.name,
     item.subtitle,

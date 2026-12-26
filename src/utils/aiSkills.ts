@@ -17,7 +17,7 @@ import AiBarChartIcon from '@/components/icons/AiBarChartIcon.vue'
 import AiSparklesIcon from '@/components/icons/AiSparklesIcon.vue'
 import AiTestTubeIcon from '@/components/icons/AiTestTubeIcon.vue'
 
-export type AiDomain = 'sql' | 'redis' | 'ssh' | 'api' | 'mqtt'
+export type AiDomain = 'sql' | 'redis' | 'ssh' | 'api' | 'mqtt' | 'comm'
 
 export type AiSkillId =
   | 'auto'
@@ -327,6 +327,52 @@ export const MQTT_SKILLS: AiSkill[] = [
   },
 ]
 
+export const COMM_SKILLS: AiSkill[] = [
+  {
+    id: 'auto',
+    title: '自动',
+    modes: ['ask', 'agent'],
+    icon: AiSparklesIcon,
+    prompt:
+      '你是串口与网口（TCP/UDP）通信调试助手。解读报文、组装 Modbus RTU/TCP 或自定义 HEX 帧、分析字节序与校验、排查串口参数或网络连接问题都直接处理；不要假装已经真实连接或发送数据，所有帧都必须由用户确认后手动发送。待发送指令放在独立的 ```hex 或 ```text 代码块中。',
+    agentRun: 'none',
+  },
+  {
+    id: 'general',
+    title: '通用问答',
+    modes: ['ask', 'agent'],
+    icon: ChatbubbleEllipsesOutline,
+    prompt: '回答串口参数（波特率、数据位、校验位、停止位、DTR/RTS）、RS232/RS485 电气特性、TCP/UDP 差异、粘包分包、Modbus RTU/TCP 协议与 CRC16 原理等问题。',
+  },
+  {
+    id: 'explain',
+    title: '解读报文',
+    modes: ['ask', 'agent'],
+    icon: SearchOutline,
+    prompt:
+      '逐字节解读上下文中的串口或网口报文：帧头、地址/站号、功能码、数据区、长度与 CRC/MBAP 校验，区分大端/小端与浮点/整数编码（如 CDAB、BADC 与缩放倍率）。无法确认的私有协议字段要明确标注推测，不要编造确定含义。',
+    agentRun: 'none',
+  },
+  {
+    id: 'generate',
+    title: '生成指令',
+    modes: ['ask', 'agent'],
+    icon: ColorWandOutline,
+    prompt:
+      '根据用户描述生成可直接填入发送框的指令：二进制帧或 Modbus 帧放在 ```hex 代码块（空格分隔的两位大写 HEX），纯文本/AT 指令放在 ```text 代码块；代码块中只放最终负载，不要夹带解释或命令行前缀。给 Modbus 指令时说明站号、功能码、起始地址、数量与 CRC/MBAP 计算过程。',
+    agentRun: 'none',
+  },
+  {
+    id: 'diagnose',
+    title: '排查异常',
+    modes: ['ask', 'agent'],
+    icon: PulseOutline,
+    prompt:
+      '排查串口或网口通信异常：串口检查 COM 口占用、波特率/校验/数据位不匹配、USB 转串口驱动、RS485 A/B 接反与终端电阻；网络检查远端 IP/端口、本机监听绑定、防火墙、TCP 粘包/分包、心跳与断线重连、UDP 组播/广播地址。给出按优先级排序的验证步骤。',
+    agentRun: 'none',
+  },
+]
+
 export const AI_SKILLS = SQL_SKILLS
 
 export function skillsForDomain(domain: AiDomain = 'sql'): AiSkill[] {
@@ -334,6 +380,7 @@ export function skillsForDomain(domain: AiDomain = 'sql'): AiSkill[] {
   if (domain === 'redis') return REDIS_SKILLS
   if (domain === 'api') return API_SKILLS
   if (domain === 'mqtt') return MQTT_SKILLS
+  if (domain === 'comm') return COMM_SKILLS
   return SQL_SKILLS
 }
 

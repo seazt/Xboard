@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { NButton, NIcon } from 'naive-ui'
-import { AddOutline, ArrowForwardOutline, CreateOutline, TerminalOutline } from '@vicons/ionicons5'
+import { AddOutline, ArrowForwardOutline, CreateOutline, TerminalOutline, HardwareChipOutline } from '@vicons/ionicons5'
 import DbEngineIcon from '@/components/DbEngineIcon.vue'
 import MqttIcon from '@/components/MqttIcon.vue'
 import type { DbEngine } from '@/utils/connectionKinds'
@@ -19,7 +19,7 @@ const props = withDefaults(
     profile?: WelcomeConnProfile
     connecting?: boolean
     connected?: boolean
-    kind?: 'database' | 'server' | 'mqtt'
+    kind?: 'database' | 'server' | 'mqtt' | 'comm'
     title?: string
     subtitle?: string
   }>(),
@@ -81,6 +81,19 @@ const addrText = computed(() => {
         </g>
       </svg>
 
+      <svg v-else-if="kind === 'comm'" class="database" viewBox="0 0 240 112" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+        <circle cx="120" cy="56" r="54" fill="var(--xb-primary-soft)" stroke="none" />
+        <g opacity=".45">
+          <path d="M21 42h33l14 14h29m-52 22h20l12-12h20m44-19h23l14-14h21m-58 28h77" />
+          <circle cx="18" cy="42" r="3"/><circle cx="42" cy="78" r="3"/><circle cx="202" cy="33" r="3"/><circle cx="221" cy="61" r="3"/>
+        </g>
+        <g fill="var(--xb-surface)" stroke-width="2">
+          <rect x="80" y="28" width="80" height="58" rx="12"/>
+          <path d="M94 44h52M94 56h32M94 68h40" opacity=".55"/>
+          <path d="M174 40l16 9-16 9"/>
+        </g>
+      </svg>
+
       <svg v-else class="database" viewBox="0 0 240 112" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
         <circle cx="120" cy="56" r="54" fill="var(--xb-primary-soft)" stroke="none" />
         <g opacity=".45">
@@ -104,6 +117,9 @@ const addrText = computed(() => {
         <DbEngineIcon v-if="kind === 'database'" :engine="(profile.engine || 'mysql') as DbEngine" :size="32" />
         <span v-else-if="kind === 'server'" class="engine-tile">
           <NIcon :size="18"><TerminalOutline /></NIcon>
+        </span>
+        <span v-else-if="kind === 'comm'" class="engine-tile">
+          <NIcon :size="18"><HardwareChipOutline /></NIcon>
         </span>
         <MqttIcon v-else :size="32" />
         <div class="details">

@@ -129,8 +129,9 @@ const emit = defineEmits<{
 const pageNames: Record<string, string> = {
   home: '首页', database: '开发', ftp: '运维', api: '测试', software: '软件服务',
   tools: '工具箱', settings: '设置', notes: '云笔记', tunnel: '内网穿透', mqtt: 'MQTT',
+  comm: '通信调试',
 }
-const general = computed(() => !!props.drawerPage && !['database', 'ftp', 'api', 'mqtt'].includes(props.drawerPage))
+const general = computed(() => !!props.drawerPage && !['database', 'ftp', 'api', 'mqtt', 'comm'].includes(props.drawerPage))
 const chipsVisible = computed(() => props.showChips ?? (!props.hideDockControls && !general.value && !!(props.chips?.length || props.connectionName || props.connectionOptions?.length)))
 const welcomePrompts = computed<AiQuickPrompt[]>(() => {
   if (props.quickPrompts?.length) return props.quickPrompts
@@ -140,6 +141,7 @@ const welcomePrompts = computed<AiQuickPrompt[]>(() => {
     ssh: ['检查磁盘空间', '排查 CPU 占用', '分析服务日志'],
     api: ['分析请求参数', '排查接口报错', '设计测试用例'],
     mqtt: ['解读最近报文', '生成发布报文', '设计订阅主题'],
+    comm: ['解读最近报文', '组 Modbus 指令', '排查收发异常'],
   }
   return labels[domain.value].map(label => ({ id: label, label, text: '请帮我' + label + '，并说明具体步骤。' }))
 })
@@ -182,6 +184,7 @@ const composerPlaceholder = computed(() => {
   if (domain.value === 'redis') return '输入你的问题，我来帮你分析 Redis… 输入 @ 可引用 key'
   if (domain.value === 'api') return '说说要请求的接口，我帮你写并发送…'
   if (domain.value === 'mqtt') return '解读报文、生成发布内容、设计订阅主题或排查连接问题…'
+  if (domain.value === 'comm') return '解读串口/网口报文、组 Modbus 指令或排查收发异常…'
   return '输入你的问题，我来帮你分析… 输入 @ 可添加表作为上下文'
 })
 
@@ -624,6 +627,25 @@ function buildSystemPrompt(userText: string, context = props.context) {
       .filter(Boolean)
       .join('\n')
   }
+  if (domain.value === 'comm') {
+    return [
+      '你是 Xboard 内置的通信调试助手（串口、TCP 客户端、TCP 服务端、UDP），根据当前选中的通信通道参数和最近收发记录回答问题。',
+      '规则：',
+      '1. 给出生成或修改后的二进制帧/Modbus 帧时，放在 ```hex 代码块中（两位大写 HEX、空格分隔，只放纯 HEX 字节）；纯文本或 AT 指令放在 ```text 代码块中。代码块中不要夹带命令、注释或解释。',
+      '2. 不要假装已经真实打开串口、连接 Socket 或发送了数据；当前阶段通道可能为前端模拟数据，回答时如实说明。生成的指令由用户点「填入发送框」并确认后自行发送，系统绝不自动发送。',
+      '3. 解读 Modbus RTU 时校验 CRC16（低字节在前），解读 Modbus TCP 时检查 MBAP 事务标识、协议标识（0）、长度与 UnitId，注意协议不匹配（例如 TCP 报文按 RTU 发）会导致无响应。',
+      '4. 解读字节序时说明假设（ABCD / CDAB / BADC / DCBA，IEEE754 浮点或 UINT16/INT16 及缩放系数），不要编造未知的设备私有寄存器定义。',
+      '5. 排查问题时覆盖串口参数一致性（波特率/数据位/校验/停止位）、RS485 接线与收发切换、COM 口占用、目标 IP/端口与监听地址、防火墙、TCP 粘包分包与心跳重连。',
+      '',
+      modeLine,
+      skill.value.prompt,
+      '',
+      '当前上下文：',
+      props.context || '（暂无通信调试上下文）',
+    ]
+      .filter(Boolean)
+      .join('\n')
+  }
   return [
     '你是 Xboard 数据库助手。使用当前上下文指定的数据库方言，当前库表信息优先于历史对话。',
     '规则：',
@@ -790,7 +812,9 @@ async function send() {
             ? '请先填写请求 URL'
             : domain.value === 'mqtt'
               ? '请先选择 MQTT 连接'
-              : '请先连接数据库',
+              : domain.value === 'comm'
+                ? '请先选择通信连接'
+                : '请先连接数据库',
     )
     return
   }
@@ -1177,7 +1201,7 @@ watch(
               <NButton size="tiny" quaternary @click="stop">暂停</NButton>
             </div>
             <template v-else>
-            <template v-for="(seg, idx) in parseAssistantSegments(item.content, { payloadBlocks: domain === 'mqtt' })" :key="idx">
+            <template v-for="(seg, idx) in parseAssistantSegments(item.content, { payloadBlocks: domain === 'mqtt' || domain === 'comm' })" :key="idx">
               <AiMarkdown v-if="seg.type === 'text'" :source="fillServerHost(seg.text)" />
               <AiChartCard v-else-if="seg.type === 'chart'" :spec="seg.spec" :raw="seg.raw" />
               <div v-else-if="seg.type === 'md'" class="export-chip">
@@ -1215,13 +1239,13 @@ watch(
                       发送请求
                     </NButton>
                   </template>
-                  <template v-else-if="domain === 'mqtt'">
+                  <template v-else-if="domain === 'mqtt' || domain === 'comm'">
                     <NButton size="tiny" quaternary @click="copyBlock(seg.sql)">
                       <template #icon><NIcon><CopyOutline /></NIcon></template>
                       复制
                     </NButton>
                     <NButton
-                      v-if="canApplySubscribe && subscribeCandidates(seg).length"
+                      v-if="domain === 'mqtt' && canApplySubscribe && subscribeCandidates(seg).length"
                       size="tiny"
                       type="primary"
                       @click="confirmSubscribe(seg)"
@@ -1236,7 +1260,7 @@ watch(
                       @click="applyPublishBlock(seg)"
                     >
                       <template #icon><NIcon><ReorderFourOutline /></NIcon></template>
-                      填入发布框
+                      {{ domain === 'comm' ? '填入发送框' : '填入发布框' }}
                     </NButton>
                   </template>
                   <template v-else>

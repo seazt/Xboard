@@ -41,24 +41,30 @@ import { menuIcon } from '@/components/icons/lucideIcons'
 import type { AiChipItem, AiDomain } from '@/components/SqlAiChat.vue'
 import { isQuotaLimitError, useSessionsStore } from '@/stores/sessions'
 import { ENV_COLOR_PRESETS, useConnOrganizerStore, type ConnFilterKey, type ConnSortMode } from '@/stores/connOrganizer'
-import { buildConnList, FILTER_OPTIONS, organizeConnGroups, type ConnGroup, type ConnListItem } from '@/utils/connListModel'
+import { buildCommConnItems, buildConnList, FILTER_OPTIONS, organizeConnGroups, type ConnGroup, type ConnListItem } from '@/utils/connListModel'
+import { COMM_KIND_LABEL, commAddressLabel, commProtocolLabel, type CommProfile } from '@/utils/commConfig'
 import { engineMeta, isMysqlFamily, isMqttDraft, isServerDraft, systemDatabaseNames, type ConnDraft, type DbEngine, type ServerKind } from '@/utils/connectionKinds'
 import { defaultMqttExtras, defaultMqttPort } from '@/utils/mqttConfig'
 import { buildMqttAiContext } from '@/utils/mqttAiContext'
 import { useMqttSessionsStore } from '@/stores/mqttSessions'
+import { useCommSessionsStore } from '@/stores/commSessions'
 import { mergeSshExtras, sshTagIconStyle } from '@/utils/sshConfig'
 
 const SqlAiChat = defineAsyncComponent(() => import('@/components/SqlAiChat.vue'))
 const NewConnectionWizard = defineAsyncComponent(() => import('@/components/NewConnectionWizard.vue'))
+const CommConnectionModal = defineAsyncComponent(() => import('@/components/comm/CommConnectionModal.vue'))
 
 const router = useRouter()
 const message = useMessage()
 const dialog = useDialog()
 const sessions = useSessionsStore()
 const mqttSessionsStore = useMqttSessionsStore()
+const commStore = useCommSessionsStore()
 const organizer = useConnOrganizerStore()
 const search = ref('')
 const showWizard = ref(false)
+const commModalShow = ref(false)
+const commModalEditing = ref<CommProfile | null>(null)
 const wizardEditing = ref<ConnDraft | null>(null)
 const selectedId = ref<string | null>(localStorage.getItem('xb-home-selected-id'))
 const ctxMenu = ref({ show: false, x: 0, y: 0, id: '' })
@@ -118,12 +124,12 @@ const sshKindLabel: Record<string, string> = {
   serial: '串口',
 }
 
-const connections = computed<HomeConn[]>(() => buildConnList(sessions))
+const connections = computed<HomeConn[]>(() => [...buildConnList(sessions), ...buildCommConnItems(commStore)])
 
 const onlineCount = computed(() => connections.value.filter(item => item.connected).length)
 const activeFilter = ref<ConnFilterKey>('all')
 const filterCounts = computed<Record<ConnFilterKey, number>>(() => {
-  const counts: Record<ConnFilterKey, number> = { all: connections.value.length, server: 0, database: 0, mqtt: 0, redis: 0, serial: 0 }
+  const counts: Record<ConnFilterKey, number> = { all: connections.value.length, server: 0, database: 0, mqtt: 0, redis: 0, serial: 0, comm: 0 }
   for (const item of connections.value) counts[item.category] += 1
   return counts
 })
@@ -160,6 +166,7 @@ const FILTER_ICONS = {
   mqtt: RadioOutline,
   redis: FlashOutline,
   serial: HardwareChipOutline,
+  comm: HardwareChipOutline,
 }
 const activeFilterIcon = computed(() => FILTER_ICONS[activeFilter.value] || GridOutline)
 const activeFilterLabel = computed(() => {
@@ -231,6 +238,7 @@ const databaseOptions = computed<DropdownOption[]>(() =>
 
 const aiDomain = computed<AiDomain>(() => {
   if (selectedConn.value?.kind === 'mqtt') return 'mqtt'
+  if (selectedConn.value?.kind === 'comm') return 'comm'
   if (selectedConn.value?.kind === 'ssh') return 'ssh'
   if (selectedConn.value?.engine === 'redis') return 'redis'
   return 'sql'
@@ -250,11 +258,23 @@ const aiChips = computed<AiChipItem[]>(() => {
     key: 'connection',
     label: conn?.name || '未选择连接',
     title: conn?.subtitle || '选择连接',
-    icon: conn?.kind === 'mqtt' ? 'mqtt' : conn?.kind === 'ssh' ? 'desktop' : conn?.engine === 'redis' ? 'key' : 'server',
+    icon: conn?.kind === 'mqtt' ? 'mqtt' : conn?.kind === 'comm' ? 'terminal' : conn?.kind === 'ssh' ? 'desktop' : conn?.engine === 'redis' ? 'key' : 'server',
     options: connectionOptions.value,
     emit: 'connection',
   }
   if (!conn) return [connChip]
+  if (conn.kind === 'comm') {
+    const st = commStore.statusOf(conn.id)
+    return [
+      connChip,
+      {
+        key: 'comm-status',
+        label: st === 'connected' ? '已连接' : st === 'connecting' ? '连接中…' : '未连接',
+        title: conn.note || conn.subtitle,
+        icon: 'terminal',
+      },
+    ]
+  }
   if (conn.kind === 'mqtt') {
     const state = mqttSessionsStore.states[conn.id]
     const status = !state
@@ -314,6 +334,16 @@ const aiChips = computed<AiChipItem[]>(() => {
 
 function applyHomeMqttPublish(payload: { text: string; format: 'json' | 'text' | 'hex' }) {
   const conn = selectedConn.value
+  if (conn?.kind === 'comm') {
+    if (!commStore.openIds.includes(conn.id) || !commStore.states[conn.id]) {
+      message.info('请先双击通信连接进入工作台并打开会话，再填入发送内容')
+      return
+    }
+    const isHex = payload.format === 'hex'
+    commStore.fillSendBox(conn.id, payload.text.trim(), isHex ? 'hex' : 'text', 'raw')
+    message.success('已填入发送框，确认后手动发送')
+    return
+  }
   if (!conn || conn.kind !== 'mqtt') return
   const id = conn.id
   if (!mqttSessionsStore.openIds.includes(id) || !mqttSessionsStore.states[id]) {
@@ -351,6 +381,9 @@ const aiContext = computed(() => {
   if (conn.kind === 'mqtt') {
     const profile = sessions.getMqttProfile(conn.id)
     return buildMqttAiContext(profile, mqttSessionsStore.states[conn.id])
+  }
+  if (conn.kind === 'comm') {
+    return commStore.buildAiContextText(conn.id)
   }
   if (conn.kind === 'ssh') {
     const host = sshPublicHost.value
@@ -446,6 +479,10 @@ async function loadHomeSchema(item: HomeConn | null) {
   selectedDb.value = ''
   homeLive.value = false
   if (!item) return
+  if (item.kind === 'comm') {
+    homeLive.value = commStore.statusOf(item.id) === 'connected'
+    return
+  }
   if (item.kind === 'ssh') {
     await ensureSshSession(item)
     return
@@ -714,6 +751,11 @@ function enterWorkspace(item: HomeConn) {
     router.push({ name: 'mqtt' })
     return
   }
+  if (item.kind === 'comm') {
+    commStore.requestOpen(item.id)
+    void router.push({ name: 'comm' })
+    return
+  }
   sessions.requestOpen(item.id)
   if (item.kind === 'ssh') router.push({ name: 'ftp' })
   else router.push({ name: 'database' })
@@ -769,7 +811,7 @@ const ctxMenuOptions = computed<DropdownOption[]>(() => {
     { type: 'divider', key: 'd-1' },
     { label: '查看', key: 'view', icon: menuIcon('eye') },
     { label: '编辑', key: 'edit', icon: menuIcon('settings-2') },
-    { label: '刷新', key: 'refresh', icon: menuIcon('refresh-cw'), disabled: !item.connected || item.kind === 'mqtt' },
+    { label: '刷新', key: 'refresh', icon: menuIcon('refresh-cw'), disabled: !item.connected || item.kind === 'mqtt' || item.kind === 'comm' },
     ...(mysqlLike
       ? [{ label: '新建查询', key: 'new-query', icon: menuIcon('file-plus-2') }]
       : []),
@@ -795,6 +837,22 @@ async function copyText(text: string, ok: string) {
 }
 
 function openView(item: HomeConn) {
+  if (item.kind === 'comm') {
+    const p = commStore.getProfile(item.id)
+    if (!p) return
+    connView.value = {
+      show: true,
+      id: p.id,
+      name: p.name,
+      engine: `${COMM_KIND_LABEL[p.kind]} · ${commProtocolLabel(p)}`,
+      host: commAddressLabel(p),
+      port: '',
+      username: '',
+      database: '',
+      connected: item.connected,
+    }
+    return
+  }
   if (item.kind === 'mqtt') {
     const p = sessions.getMqttProfile(item.id)
     if (!p) return
@@ -848,6 +906,13 @@ function openCreate() {
 }
 
 function openEdit(item: HomeConn) {
+  if (item.kind === 'comm') {
+    const p = commStore.getProfile(item.id)
+    if (!p) return
+    commModalEditing.value = JSON.parse(JSON.stringify(p)) as CommProfile
+    commModalShow.value = true
+    return
+  }
   if (item.kind === 'mqtt') {
     const p = sessions.getMqttProfile(item.id)
     if (!p) return
@@ -959,6 +1024,12 @@ async function closeConn(item: HomeConn) {
     message.success('已断开 MQTT 连接')
     return
   }
+  if (item.kind === 'comm') {
+    commStore.closeSession(item.id)
+    if (selectedId.value === item.id) homeLive.value = false
+    message.success('已断开通信连接')
+    return
+  }
   if (item.kind === 'ssh') {
     const tab = sessions.ftpTabs.find((t) => t.profileId === item.id)
     if (tab) {
@@ -976,7 +1047,21 @@ async function closeConn(item: HomeConn) {
   message.info('已断开连接', { duration: 1600 })
 }
 
+function onCommModalSave(p: CommProfile) {
+  commStore.saveProfile(p)
+  message.success(`已保存通信连接「${p.name}」`)
+}
+
 async function removeConn(item: HomeConn) {
+  if (item.kind === 'comm') {
+    commStore.removeProfile(item.id)
+    if (selectedId.value === item.id) {
+      selectedId.value = null
+      localStorage.removeItem('xb-home-selected-id')
+    }
+    message.success('已删除通信连接')
+    return
+  }
   if (item.kind === 'mqtt') {
     mqttSessionsStore.closeSession(item.id)
     await sessions.removeMqttProfile(item.id)
@@ -1394,6 +1479,7 @@ onUnmounted(() => {
               </NTooltip>
               <span class="conn-icon">
                 <MqttIcon v-if="item.kind === 'mqtt'" :size="28" />
+                <span v-else-if="item.kind === 'comm'" class="ssh-ico"><NIcon :size="18"><HardwareChipOutline /></NIcon></span>
                 <DbEngineIcon v-else-if="item.engine" :engine="item.engine" :size="28" />
                 <span v-else class="ssh-ico" :style="sshTagIconStyle(item.color)">
                   <NIcon :size="18"><DesktopOutline /></NIcon>
@@ -1488,8 +1574,8 @@ onUnmounted(() => {
           :host-address="sshPublicHost"
           :database="aiDomain === 'ssh' ? selectedConn?.subtitle : selectedDb"
           :tables="homeTables"
-          :execute-readonly="aiDomain === 'mqtt' ? undefined : executeReadonlyForAi"
-          :can-apply-publish="aiDomain === 'mqtt'"
+          :execute-readonly="aiDomain === 'mqtt' || aiDomain === 'comm' ? undefined : executeReadonlyForAi"
+          :can-apply-publish="aiDomain === 'mqtt' || aiDomain === 'comm'"
           :can-apply-subscribe="aiDomain === 'mqtt'"
           hide-dock-controls
           show-chips
@@ -1514,6 +1600,7 @@ onUnmounted(() => {
     </section>
 
     <NewConnectionWizard v-model:show="showWizard" :editing="wizardEditing" @save="saveWizard" />
+    <CommConnectionModal v-model:show="commModalShow" :editing="commModalEditing" @save="onCommModalSave" />
 
     <NModal v-model:show="connView.show" preset="card" title="连接信息" style="width: 420px" :bordered="false">
       <div class="home-view-grid">

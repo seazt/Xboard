@@ -1,5 +1,6 @@
 mod account;
 mod ai;
+mod comm;
 mod crypto;
 mod database;
 mod db_tunnel;
@@ -74,6 +75,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .manage(mqtt::MqttManager::default())
+        .manage(comm::CommManager::default())
         .setup(|app| {
             use tauri::Manager;
             if let Some(main_win) = app.get_webview_window("main") {
@@ -82,6 +84,7 @@ pub fn run() {
                 apply_win_titlebar_color(&main_win, false);
             }
             testing::mitm::init_crypto();
+            comm::init_on_startup(app.handle());
             tray::apply_tray(app.handle());
             ops::cf_tunnel::init_on_startup(app.handle());
             ops::uptime::init_on_startup(app.handle());
@@ -300,6 +303,19 @@ pub fn run() {
             mqtt::mqtt_unsubscribe,
             mqtt::mqtt_publish,
             mqtt::mqtt_test_connection,
+            // 通信调试（串口 / TCP-C / TCP-S / UDP）
+            comm::comm_connect,
+            comm::comm_disconnect,
+            comm::comm_write,
+            comm::comm_set_serial_lines,
+            comm::comm_set_timer,
+            comm::comm_disconnect_client,
+            comm::comm_serial_ports,
+            comm::comm_simulate,
+            comm::comm_load_profiles,
+            comm::comm_save_profiles,
+            comm::comm_load_commands,
+            comm::comm_save_commands,
         ])
         .build(tauri::generate_context!())
         .expect("启动 Xboard 失败")
@@ -312,6 +328,7 @@ pub fn run() {
                 ops::webhook::shutdown_on_exit();
                 db_tunnel::shutdown_on_exit();
                 mqtt::shutdown_on_exit(app);
+                comm::shutdown_on_exit(app);
             }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {

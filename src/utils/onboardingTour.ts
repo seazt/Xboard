@@ -152,7 +152,7 @@ function buildSteps(): DriveStep[] {
       popover: {
         title: '第三步：一站式切换工作区',
         description:
-          '<b>开发</b> 管理多数据库与 Redis；<b>运维</b> 含 SSH 终端、文件并发上传、Docker、网站部署与网页监控；<b>测试</b> 支持接口调试与抓包；<b>软件服务</b> 可一键安装本地环境。',
+          '<b>开发</b> 管理多数据库与 Redis；<b>运维</b> 含 SSH 终端、文件、Docker 与网站部署；<b>调试</b> 下拉含接口测试、MQTT 调试与串口/网络通信调试；<b>软件服务</b> 可一键安装本地环境。',
         side: 'bottom',
         align: 'center',
       },

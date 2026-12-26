@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 
-export type ConnFilterKey = 'all' | 'server' | 'database' | 'mqtt' | 'redis' | 'serial'
+export type ConnFilterKey = 'all' | 'server' | 'database' | 'mqtt' | 'redis' | 'serial' | 'comm'
 export type ConnSortMode = 'default' | 'recent' | 'name'
 
 export interface EnvColorPreset {

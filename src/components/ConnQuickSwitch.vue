@@ -4,25 +4,27 @@ defineOptions({ name: 'ConnQuickSwitch' })
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { NEmpty, NIcon, NInput, NModal, NScrollbar, type InputInst } from 'naive-ui'
-import { DesktopOutline, SearchOutline } from '@vicons/ionicons5'
+import { DesktopOutline, HardwareChipOutline, SearchOutline } from '@vicons/ionicons5'
 import DbEngineIcon from '@/components/DbEngineIcon.vue'
 import MqttIcon from '@/components/MqttIcon.vue'
 import { useSessionsStore } from '@/stores/sessions'
 import { useMqttSessionsStore } from '@/stores/mqttSessions'
+import { useCommSessionsStore } from '@/stores/commSessions'
 import { useConnOrganizerStore } from '@/stores/connOrganizer'
-import { buildConnList, groupLabelOf, matchesConnSearch, sortConnItems, type ConnListItem } from '@/utils/connListModel'
+import { buildCommConnItems, buildConnList, groupLabelOf, matchesConnSearch, sortConnItems, type ConnListItem } from '@/utils/connListModel'
 
 const router = useRouter()
 const sessions = useSessionsStore()
 const organizer = useConnOrganizerStore()
 const mqttSessions = useMqttSessionsStore()
+const commStore = useCommSessionsStore()
 
 const query = ref('')
 const activeIndex = ref(0)
 const inputRef = ref<InputInst | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 
-const allItems = computed(() => buildConnList(sessions))
+const allItems = computed(() => [...buildConnList(sessions), ...buildCommConnItems(commStore)])
 const results = computed(() => {
   const matched = allItems.value.filter((item) =>
     matchesConnSearch(item, groupLabelOf(item, organizer.groupNameOf(item.id)), query.value),
@@ -76,6 +78,11 @@ function openItem(item: ConnListItem | undefined) {
   if (item.kind === 'mqtt') {
     mqttSessions.openSession(item.id)
     router.push({ name: 'mqtt' })
+    return
+  }
+  if (item.kind === 'comm') {
+    commStore.requestOpen(item.id)
+    router.push({ name: 'comm' })
     return
   }
   sessions.requestOpen(item.id)
@@ -169,6 +176,7 @@ onUnmounted(() => {
             >
               <span class="qs-ico">
                 <MqttIcon v-if="item.kind === 'mqtt'" :size="22" />
+                <NIcon v-else-if="item.kind === 'comm'" :size="20" color="var(--xb-primary)"><HardwareChipOutline /></NIcon>
                 <DbEngineIcon v-else-if="item.engine" :engine="item.engine" :size="22" />
                 <NIcon v-else :size="19" color="var(--xb-primary)"><DesktopOutline /></NIcon>
               </span>

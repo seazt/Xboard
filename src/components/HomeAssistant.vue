@@ -26,6 +26,11 @@ const ideas = computed(() => {
     { icon: CodeSlashOutline, title: '生成报文', detail: '生成 JSON / HEX 发布内容', text: '我要向指定主题发布一条 MQTT 报文，请根据我的描述生成可直接使用的负载（默认 JSON）：' },
     { icon: PulseOutline, title: '排查连接', detail: '定位连接和订阅失败', text: '我的 MQTT 连接或订阅失败了，请结合可能的报错列出原因和排查步骤：' },
   ]
+  if (props.domain === 'comm') return [
+    { icon: SearchOutline, title: '解读报文', detail: '分析串口/网口帧结构与异常', text: '请帮我解读通信报文的帧结构、字段含义和校验，指出可能异常的地方：' },
+    { icon: CodeSlashOutline, title: '组 Modbus 帧', detail: '生成 RTU / TCP 指令与 CRC', text: '请帮我组装一条 Modbus 读取保持寄存器的指令，说明站号、起始地址、数量与 CRC 计算，放在 ```hex 代码块中。' },
+    { icon: PulseOutline, title: '排查收发异常', detail: '定位串口无数据或乱码原因', text: '请按可能性列出串口/网口收不到数据或数据乱码的原因和排查步骤：' },
+  ]
   return [sql,
     { icon: SpeedometerOutline, title: '优化查询', detail: '分析执行计划和索引', text: '帮我分析这条 SQL 的执行计划和索引使用情况，给出优化建议：' },
     debug,

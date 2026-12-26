@@ -115,6 +115,18 @@ const DEFAULT_PAGE_BINDINGS: Record<string, () => AiPageBinding> = {
       { id: 'service-log', label: '分析服务日志', text: '请分析以下脱敏日志，给出可能的原因和验证步骤：' },
     ],
   }),
+  comm: () => ({
+    domain: 'comm',
+    connected: false,
+    requireSession: false,
+    context: '当前位于 Xboard 通信调试工作台（串口、TCP 客户端、TCP 服务端、UDP，Modbus RTU / TCP 与原始数据流）。',
+    placeholder: '解读串口/网口报文、组 Modbus 指令、排查收发异常…',
+    quickPrompts: [
+      { id: 'comm-decode', label: '解读报文', text: '请帮我解读通信报文的帧结构、字段含义与校验方式' },
+      { id: 'comm-modbus', label: '组 Modbus 帧', text: '请帮我组装一条 Modbus 读取寄存器的指令并计算 CRC' },
+      { id: 'comm-serial-diag', label: '串口无数据排查', text: '串口打开成功但收不到数据，请按可能性列出排查步骤' },
+    ],
+  }),
   settings: () => ({
     domain: 'sql',
     connected: false,
