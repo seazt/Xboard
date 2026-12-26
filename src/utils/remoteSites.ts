@@ -393,6 +393,30 @@ export function addJavaCommand(opts: {
   return steps.join(' ; ')
 }
 
+/**
+ * 生成“按工作目录停掉本项目遗留进程”的 shell 片段。
+ * 不能用 `pkill -f <项目名>`：命令经 SSH exec 以 `bash -c "<整段脚本>"` 执行，
+ * 脚本文本本身就在执行它的 shell 的 argv 里，pkill -f 会把这条命令自己杀掉。
+ * 这里改为按 /proc/<pid>/cwd 是否等于项目目录精确匹配，并排除当前 shell（$$）。
+ */
+function killAppLeftoversScript(name: string, force: boolean): string[] {
+  const sig = force ? 'kill -9' : 'kill'
+  // 匹配常见的应用运行时进程，以及 go 编译出的同名可执行文件（./<name>）
+  const appPatterns = `*node*|*npm*|*yarn*|*pnpm*|*npx*|*nodemon*|*python*|*gunicorn*|*uwsgi*|*dotnet*|*"./${name}"*|*"/${name}"*`
+  return [
+    'for p in /proc/[0-9]*; do',
+    '  pid=${p#/proc/}; [ "$pid" = "$$" ] && continue; [ -L "$p/cwd" ] || continue',
+    '  cwd=$(readlink "$p/cwd" 2>/dev/null); [ "$cwd" = "$D" ] || [ "$cwd" = "$DD" ] || continue',
+    `  cmd=$(tr '\\0' ' ' < "$p/cmdline" 2>/dev/null)`,
+    // 跳过正在执行本脚本的 shell 自身（脚本原文出现在它的 argv 里，带 XB_APP_FAIL 标记），以及任何 shell 进程
+    '  case "$cmd" in *XB_APP_FAIL*) continue ;; esac',
+    '  exe=${cmd%% *}; exe=${exe##*/}',
+    '  case "$exe" in sh|bash|dash|zsh|ash|ksh|fish) continue ;; esac',
+    `  case "$cmd" in ${appPatterns}) ${sig} "$pid" 2>/dev/null || true ;; esac`,
+    'done',
+  ]
+}
+
 export function addAppCommand(opts: {
   kind: SiteKind
   name: string
@@ -407,7 +431,7 @@ export function addAppCommand(opts: {
   reqPath?: string
 }) {
   const name = opts.name.trim().replace(/[^\w.-]/g, '_') || 'app'
-  const dir = opts.path.trim() || `/www/wwwroot/${name}`
+  const dir = (opts.path.trim() || `/www/wwwroot/${name}`).replace(/\/+$/, '') || '/'
   const port = safePort(opts.port)
   const user = (opts.runUser || 'www').trim()
   const pkg = opts.pkg === 'yarn' ? 'yarn' : opts.pkg === 'pnpm' ? 'pnpm' : 'npm'
@@ -420,24 +444,41 @@ export function addAppCommand(opts: {
   }
   if (port && opts.kind === 'node' && !/\bPORT=/.test(cmd)) cmd = `PORT=${port} ${cmd}`
   const log = `${dir}/${name}.log`
-  const steps = [
+  const unitName = `xb-${name}`
+  const portPattern = port ? `[:.]${port}[[:space:]]` : ''
+
+  const lines: string[] = [
     `mkdir -p ${shQuote(dir)}`,
     `u=${shQuote(user)}; id "$u" >/dev/null 2>&1 || u=root`,
-    `pkill -f ${shQuote(name)} >/dev/null 2>&1 || true`,
+    // 1) 停掉面板上次建的同名 systemd 单元（若存在）
+    `if command -v systemctl >/dev/null 2>&1; then systemctl stop ${shQuote(unitName)} >/dev/null 2>&1 || true; fi`,
+    // 2) 按工作目录精确停掉本项目遗留进程：TERM → 0.5s → KILL
+    `D=${shQuote(dir)}; DD=$(cd "$D" 2>/dev/null && pwd -P)`,
+    ...killAppLeftoversScript(name, false),
+    'sleep 0.5',
+    ...killAppLeftoversScript(name, true),
   ]
   if (opts.reqPath) {
-    steps.push(`su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && pip3 install -r ${shQuote(opts.reqPath)} -q || true`)}`)
+    lines.push(`su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && pip3 install -r ${shQuote(opts.reqPath)} -q || true`)}`)
   }
   if (opts.kind === 'node') {
-    steps.push(`su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && ${pkg} install --omit=dev >/dev/null 2>&1 || ${pkg} install >/dev/null 2>&1 || true`)}`)
+    lines.push(`su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && ${pkg} install --omit=dev >/dev/null 2>&1 || ${pkg} install >/dev/null 2>&1 || true`)}`)
   }
   if (opts.openPort && port) {
-    steps.push(
+    lines.push(
       `(firewall-cmd --permanent --add-port=${port}/tcp && firewall-cmd --reload) >/dev/null 2>&1 || ufw allow ${port}/tcp >/dev/null 2>&1 || true`,
     )
   }
-  steps.push(`su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && nohup ${cmd} >> ${shQuote(log)} 2>&1 & echo $!`)}`)
+  // 启动前端口占用检查：被别的进程（例如旧的 systemd xboard-web）占着就直接报错，不盲目启动
+  if (port) {
+    lines.push(
+      `if ss -lnt 2>/dev/null | grep -qE ${shQuote(portPattern)}; then`,
+      `  echo ${shQuote(`XB_APP_FAIL:端口 ${port} 已被其他进程占用，未启动`)}; ss -lntp 2>/dev/null | grep -E ${shQuote(portPattern)} | head -1; exit 0`,
+      'fi',
+    )
+  }
   if (opts.boot) {
+    // 有开机自启时只交给 systemd 拉起，不再 nohup 启动一次（避免两个进程抢同一端口）
     const unit = [
       '[Unit]',
       `Description=${name}`,
@@ -448,16 +489,38 @@ export function addAppCommand(opts: {
       `Environment=PORT=${port || '8080'}`,
       `ExecStart=/bin/bash -lc ${shQuote(cmd)}`,
       'Restart=on-failure',
+      'RestartSec=3',
       '[Install]',
       'WantedBy=multi-user.target',
       '',
     ].join('\n')
-    steps.push(`printf %s ${shQuote(unit)} > /etc/systemd/system/xb-${name}.service`)
-    steps.push('systemctl daemon-reload >/dev/null 2>&1 || true')
-    steps.push(`systemctl enable --now xb-${name} >/dev/null 2>&1 || true`)
+    lines.push(
+      `printf %s ${shQuote(unit)} > /etc/systemd/system/${unitName}.service`,
+      'systemctl daemon-reload >/dev/null 2>&1 || true',
+      `systemctl enable ${unitName} >/dev/null 2>&1 || true`,
+      `systemctl restart ${unitName} >/dev/null 2>&1 || true`,
+      'sleep 1',
+      `if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet ${unitName}; then echo XB_APP_OK; else echo ${shQuote(`XB_APP_FAIL:systemd 服务 ${unitName} 未启动成功，请查看 journalctl -u ${unitName}`)}; fi`,
+    )
+  } else {
+    lines.push(
+      `su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && setsid nohup ${cmd} >> ${shQuote(log)} 2>&1 < /dev/null & echo $!`)}`,
+    )
+    if (port) {
+      lines.push(
+        'ok=""',
+        'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do',
+        `  if ss -lnt 2>/dev/null | grep -qE ${shQuote(portPattern)}; then ok=1; break; fi`,
+        '  sleep 0.3',
+        'done',
+        `if [ -n "$ok" ]; then echo XB_APP_OK; else echo ${shQuote('XB_APP_FAIL:启动后端口未监听，最近日志：')}"$(tail -n 3 ${shQuote(log)} 2>/dev/null | tr '\\n' ' ')"; fi`,
+      )
+    } else {
+      lines.push('sleep 1', 'echo XB_APP_OK')
+    }
   }
   if (opts.domains?.length) {
-    steps.push(
+    lines.push(
       addSiteCommand({
         name: opts.domains[0].replace(/:\d+$/, ''),
         path: dir,
@@ -469,8 +532,7 @@ export function addAppCommand(opts: {
       }),
     )
   }
-  steps.push('echo OK')
-  return steps.join(' ; ')
+  return lines.join('\n')
 }
 
 export function addSiteCommand(opts: {

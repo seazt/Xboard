@@ -1033,15 +1033,29 @@ async function inspectRemote(command: string, title: string) {
 async function createSite(payload: Parameters<typeof addSiteCommand>[0] & { profileId: string; gitUrl?: string; branch?: string; buildCmd?: string; startCmd?: string; autoDeploy?: boolean; domain?: string }) {
   const sid = activeSessionId.value
   if (!sid) return
+  const isApp = payload.kind === 'node' || payload.kind === 'go' || payload.kind === 'python' || payload.kind === 'net'
+  const loading = isApp ? message.loading('正在安装依赖并启动项目，请稍候…', { duration: 0 }) : null
   try {
     const cmd =
       payload.kind === 'java'
         ? addJavaCommand(payload)
-        : payload.kind === 'node' || payload.kind === 'go' || payload.kind === 'python' || payload.kind === 'net'
+        : isApp
           ? addAppCommand(payload)
           : addSiteCommand(payload)
-    await api.ftpExec(sid, cmd)
-    message.success('已添加')
+    // app 类会在服务器上执行 npm/pip 安装再拉起进程，给足超时；成功与否以脚本输出的 XB_APP_OK / XB_APP_FAIL 为准
+    const out = isApp ? await api.ftpExec(sid, cmd, 180) : await api.ftpExec(sid, cmd)
+    if (isApp) {
+      const fail = out.match(/XB_APP_FAIL:([^\n]*)/)?.[1]?.trim()
+      if (fail) {
+        message.error(`添加失败：${fail.slice(0, 300)}`, { duration: 6000 })
+        return
+      }
+      if (!out.includes('XB_APP_OK')) {
+        message.warning(`未确认项目启动成功：${out.trim().slice(-200) || '服务器无返回'}`, { duration: 6000 })
+        return
+      }
+    }
+    message.success(isApp ? '已添加并启动' : '已添加')
     const item = deployStore.add({
       profileId: payload.profileId,
       name: payload.name,
@@ -1061,6 +1075,8 @@ async function createSite(payload: Parameters<typeof addSiteCommand>[0] & { prof
     if (payload.autoDeploy && payload.gitUrl) runDeploy(item)
   } catch (e) {
     message.error(String(e))
+  } finally {
+    loading?.destroy()
   }
 }
 

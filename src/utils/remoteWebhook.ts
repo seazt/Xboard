@@ -456,6 +456,24 @@ export function buildRemoteWebhookPayload(
   }
 }
 
+/**
+ * 停掉旧版 nohup 拉起的 webhook 进程：按命令行精确匹配 python + server.py 路径，并排除当前 shell（$$）。
+ * 不能用 `pkill -f "/opt/xboard-webhook/server.py"`：整段命令经 `bash -c` 执行，argv 里含同一路径，会把执行脚本的 shell 自己杀掉。
+ */
+function killOldWebhookScript(): string {
+  return [
+    'for p in /proc/[0-9]*; do',
+    '  pid=${p#/proc/}; [ "$pid" = "$$" ] && continue',
+    `  cmd=$(tr '\\0' ' ' < "$p/cmdline" 2>/dev/null)`,
+    // 跳过执行本脚本的 shell 自身（其 argv 含脚本文本里的 kill "$pid"）与任何 shell 进程
+    `  case "$cmd" in *'kill "$pid"'*) continue ;; esac`,
+    '  exe=${cmd%% *}; exe=${exe##*/}',
+    '  case "$exe" in sh|bash|dash|zsh|ash|ksh|fish) continue ;; esac',
+    `  case "$cmd" in *python*"/opt/xboard-webhook/server.py"*) kill "$pid" 2>/dev/null || true ;; esac`,
+    'done',
+  ].join('\n')
+}
+
 export function installRemoteWebhookCommand(payload: RemoteWebhookConfigPayload): string {
   const pyB64 = toBase64Utf8(REMOTE_WEBHOOK_PY)
   const cfgB64 = toBase64Utf8(JSON.stringify(payload, null, 2))
@@ -482,7 +500,7 @@ export function installRemoteWebhookCommand(payload: RemoteWebhookConfigPayload)
     `printf %s '${cfgB64}' | base64 -d > /opt/xboard-webhook/config.json`,
     'chmod 600 /opt/xboard-webhook/config.json',
     `(firewall-cmd --permanent --add-port=${port}/tcp && firewall-cmd --reload) >/dev/null 2>&1 || ufw allow ${port}/tcp >/dev/null 2>&1 || true`,
-    `if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then printf %s '${unitB64}' | base64 -d > /etc/systemd/system/xboard-webhook.service && systemctl daemon-reload && systemctl enable --now xboard-webhook && systemctl restart xboard-webhook; else pkill -f "/opt/xboard-webhook/server.py" >/dev/null 2>&1 || true; setsid nohup python3 /opt/xboard-webhook/server.py >/opt/xboard-webhook/service.log 2>&1 < /dev/null & fi`,
+    `if command -v systemctl >/dev/null 2>&1 && [ -d /etc/systemd/system ]; then printf %s '${unitB64}' | base64 -d > /etc/systemd/system/xboard-webhook.service && systemctl daemon-reload && systemctl enable --now xboard-webhook && systemctl restart xboard-webhook; else ${killOldWebhookScript()}; setsid nohup python3 /opt/xboard-webhook/server.py >/opt/xboard-webhook/service.log 2>&1 < /dev/null & fi`,
     'sleep 1',
     `curl -s --max-time 3 http://127.0.0.1:${port}/hooks/git || echo XB_HOOK_CHECK_FAIL`,
   ].join(' && ')
@@ -491,7 +509,7 @@ export function installRemoteWebhookCommand(payload: RemoteWebhookConfigPayload)
 export function stopRemoteWebhookCommand(): string {
   return [
     'systemctl disable --now xboard-webhook >/dev/null 2>&1 || true',
-    'pkill -f "/opt/xboard-webhook/server.py" >/dev/null 2>&1 || true',
+    killOldWebhookScript(),
     'echo STOPPED',
   ].join(' ; ')
 }
