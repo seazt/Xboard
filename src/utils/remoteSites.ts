@@ -48,7 +48,7 @@ export const SITE_KINDS: { id: SiteKind; label: string }[] = [
 ]
 
 export const DISCOVER_SITES_PY = String.raw`
-import json,os,re,glob,sqlite3,subprocess,time
+import json,os,re,glob,sqlite3,subprocess,time,sys
 now=time.time()
 def sh(args, env_extra=None):
   try:
@@ -109,6 +109,34 @@ def alive(token):
       pid=line.strip().split(None,1)[0]
       if pid.isdigit(): return True, pid
   return False, ""
+def _cmdline(p):
+  try: return open(p+"/cmdline","rb").read().decode("utf-8","ignore").replace("\0"," ").strip()
+  except: return ""
+# node/pm2/npm start 等进程的 argv 里未必带项目名，按「进程工作目录 == 项目目录」判断更可靠
+def proc_cwd_alive(cwd):
+  if not cwd: return False,""
+  try: real=os.path.realpath(cwd)
+  except: real=cwd
+  want=cwd.rstrip("/")
+  for p in glob.glob("/proc/[0-9]*"):
+    try: c=os.readlink(p+"/cwd")
+    except: continue
+    if c!=real and c!=want: continue
+    cmd=_cmdline(p)
+    if not cmd: continue
+    exe=os.path.basename(cmd.split()[0])
+    if exe in ("sh","bash","dash","zsh","ash","ksh","fish"): continue
+    return True, p.rsplit("/",1)[-1]
+  return False,""
+def port_listening(port):
+  if not port: return False
+  out=sh(["ss","-lnt"]) or sh(["netstat","-lnt"])
+  return bool(re.search(r"[:.]"+re.escape(str(port))+r"\s", out))
+def app_alive(token, cwd, port):
+  run,pid=alive(token)
+  if not run: run,pid=proc_cwd_alive(cwd)
+  if not run and port and port_listening(port): run=True; pid=""
+  return run,pid
 def cert_meta(p):
   raw=sh(["openssl","x509","-in",p,"-noout","-subject","-issuer","-enddate"],{"LC_ALL":"C"})
   def grab(k):
@@ -141,12 +169,12 @@ def ingest(d):
     elif jtype: jtype=jtype[:1].upper()+jtype[1:]
     else: jtype="SpringBoot"
     token=jar or path or name
-    run,pid=alive(token)
+    run,pid=app_alive(token, cfg.get("project_cwd") or (path if not path.endswith(".jar") else ""), port)
     if not run and jar: run,pid=alive(os.path.basename(jar))
     st="running" if run else "stopped"
     if jar: path=jar
   elif kind in ("node","go","python","net"):
-    run,pid=alive(str(cfg.get("project_cwd") or name))
+    run,pid=app_alive(str(cfg.get("project_cwd") or name), cfg.get("project_cwd") or path, port)
     st="running" if run else "stopped"
   else:
     st="running" if str(d.get("status","1")) in ("1","true","True") else "stopped"
@@ -221,6 +249,28 @@ if not sites and os.path.isdir("/www/wwwroot"):
     p=os.path.join("/www/wwwroot",n)
     if os.path.isdir(p) and n not in seen:
       sites.append({"name":n,"path":p,"status":"running","backup":"无备份","traffic":"查看","expire":"永久","remark":n,"runtime":"静态","sslDays":"未部署","sslOk":False,"kind":kind_of(n,p,"",""),"conf":"","projectType":"","port":"","pid":""})
+# 面板本地记录的 app 项目（deployStore）不在宝塔数据库里时，也按实时进程/端口状态补进扫描结果
+try:
+  EXTRA=json.loads(__import__("base64").b64decode(sys.argv[1] if len(sys.argv)>1 else "").decode("utf-8") or "[]")
+except: EXTRA=[]
+for e in EXTRA:
+  nm=str(e.get("name") or "").strip()
+  ekind=str(e.get("kind") or "node")
+  if not nm or ekind not in ("node","go","python","net","java"): continue
+  ep=str(e.get("path") or "").rstrip("/")
+  eport=str(e.get("port") or "")
+  run,pid=app_alive(nm, ep, eport)
+  st="running" if run else "stopped"
+  hit=None
+  for s in sites:
+    if s["name"]==nm or (ep and s.get("path","").rstrip("/")==ep): hit=s; break
+  if hit:
+    hit["status"]=st
+    if pid: hit["pid"]=pid
+    if eport and not hit.get("port"): hit["port"]=eport
+  elif nm not in seen:
+    seen.add(nm)
+    sites.append({"name":nm,"path":ep or ("/www/wwwroot/"+nm),"status":st,"backup":"无备份","traffic":"查看","expire":"永久","remark":str(e.get("remark") or nm),"runtime":"","sslDays":"未部署","sslOk":False,"kind":ekind,"conf":"","projectType":"","port":eport,"pid":pid})
 certs=[]; cseen=set()
 for pat in ["/etc/letsencrypt/live/*/fullchain.pem","/www/server/panel/vhost/ssl/*/fullchain.pem","/www/server/panel/vhost/cert/*/fullchain.pem"]:
   for p in glob.glob(pat):
@@ -244,16 +294,20 @@ function toBase64(text: string) {
   return btoa(bin)
 }
 
-export function discoverSitesCommand() {
+export function discoverSitesCommand(
+  extraProjects?: Array<{ name: string; path?: string; kind?: string; port?: string; remark?: string }>,
+) {
   const b64 = toBase64(DISCOVER_SITES_PY.replace(/\r\n/g, '\n').trim())
+  const extraB64 = toBase64(JSON.stringify(extraProjects || []))
   return [
     'export PYTHONIOENCODING=utf-8',
     `B64=${JSON.stringify(b64)}`,
+    `EXTRA=${JSON.stringify(extraB64)}`,
     'if command -v python3 >/dev/null 2>&1; then P=python3',
     'elif command -v python >/dev/null 2>&1; then P=python',
     'else echo \'{"sites":[],"certs":[],"nginx":false,"bt":false}\'; echo XB_NO_PYTHON >&2; exit 0; fi',
     'PY=$(printf %s "$B64" | (base64 -d 2>/dev/null || base64 --decode 2>/dev/null || openssl base64 -d -A))',
-    'printf %s "$PY" | $P - 2>/tmp/xb-site-scan.err',
+    'printf %s "$PY" | $P - "$EXTRA" 2>/tmp/xb-site-scan.err',
     'if [ $? -ne 0 ]; then echo XB_PY_FAIL; cat /tmp/xb-site-scan.err 2>/dev/null; fi',
   ].join('\n')
 }
@@ -369,7 +423,7 @@ export function addJavaCommand(opts: {
     )
   }
   steps.push(
-    `su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && setsid nohup ${cmd} >> ${shQuote(log)} 2>&1 < /dev/null & echo $!`)}`,
+    `su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && setsid nohup /bin/bash -c ${shQuote(cmd)} >> ${shQuote(log)} 2>&1 < /dev/null & echo $!`)}`,
   )
   if (opts.boot) {
     const unit = [
@@ -399,22 +453,71 @@ export function addJavaCommand(opts: {
  * 脚本文本本身就在执行它的 shell 的 argv 里，pkill -f 会把这条命令自己杀掉。
  * 这里改为按 /proc/<pid>/cwd 是否等于项目目录精确匹配，并排除当前 shell（$$）。
  */
-function killAppLeftoversScript(name: string, force: boolean): string[] {
+export function killAppLeftoversScript(name: string, force: boolean): string[] {
   const sig = force ? 'kill -9' : 'kill'
   // 匹配常见的应用运行时进程，以及 go 编译出的同名可执行文件（./<name>）
-  const appPatterns = `*node*|*npm*|*yarn*|*pnpm*|*npx*|*nodemon*|*python*|*gunicorn*|*uwsgi*|*dotnet*|*"./${name}"*|*"/${name}"*`
+  const appPatterns = `*node*|*npm*|*yarn*|*pnpm*|*npx*|*nodemon*|*python*|*gunicorn*|*uwsgi*|*dotnet*|*java*|*"./${name}"*|*"/${name}"*`
+  const killLine = `  case "$cmd" in ${appPatterns}) ${sig} "$pid" 2>/dev/null || true ;; "./"*|*"$D"/*|*"$DD"/*) ${sig} "$pid" 2>/dev/null || true ;; esac`
   return [
     'for p in /proc/[0-9]*; do',
     '  pid=${p#/proc/}; [ "$pid" = "$$" ] && continue; [ -L "$p/cwd" ] || continue',
-    '  cwd=$(readlink "$p/cwd" 2>/dev/null); [ "$cwd" = "$D" ] || [ "$cwd" = "$DD" ] || continue',
-    `  cmd=$(tr '\\0' ' ' < "$p/cmdline" 2>/dev/null)`,
-    // 跳过正在执行本脚本的 shell 自身（脚本原文出现在它的 argv 里，带 XB_APP_FAIL 标记），以及任何 shell 进程
+    '  cwd=$(readlink "$p/cwd" 2>/dev/null || true); [ "$cwd" = "$D" ] || [ "$cwd" = "$DD" ] || continue',
+    `  cmd=$(tr '\\0' ' ' < "$p/cmdline" 2>/dev/null || true)`,
+    // 跳过正在执行本脚本的 shell 自身（脚本原文出现在它的 argv 里，带 XB_APP_FAIL 标记），以及任何 shell/包装进程
     '  case "$cmd" in *XB_APP_FAIL*) continue ;; esac',
     '  exe=${cmd%% *}; exe=${exe##*/}',
-    '  case "$exe" in sh|bash|dash|zsh|ash|ksh|fish) continue ;; esac',
-    `  case "$cmd" in ${appPatterns}) ${sig} "$pid" 2>/dev/null || true ;; esac`,
+    '  case "$exe" in sh|bash|dash|zsh|ash|ksh|fish|su|setsid|nohup|env|timeout) continue ;; esac',
+    killLine,
     'done',
   ]
+}
+
+/** 检查 $D/$DD 目录下是否有存活的非 shell 应用进程，结果写入变量 alive（1 或空） */
+export function cwdAliveSnippet(indent = ''): string[] {
+  const l = (s: string) => `${indent}${s}`
+  return [
+    l('alive=""'),
+    l('for p in /proc/[0-9]*; do'),
+    l('  pid=${p#/proc/}; if [ "$pid" = "$$" ]; then continue; fi; [ -L "$p/cwd" ] || continue'),
+    l('  cwd=$(readlink "$p/cwd" 2>/dev/null || true); [ "$cwd" = "$D" ] || [ "$cwd" = "$DD" ] || continue'),
+    l(`  cmd=$(tr '\\0' ' ' < "$p/cmdline" 2>/dev/null || true)`),
+    l('  exe=${cmd%% *}; exe=${exe##*/}'),
+    l('  case "$exe" in sh|bash|dash|zsh|ash|ksh|fish|su|setsid|nohup|env|timeout) continue ;; esac'),
+    l('  alive=1; break'),
+    l('done'),
+  ]
+}
+
+export function sanitizeAppName(raw?: string) {
+  return (raw || '').trim().replace(/[^\w.-]/g, '_') || 'app'
+}
+
+function b64Utf8(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  let bin = ''
+  for (let i = 0; i < bytes.length; i += 1) bin += String.fromCharCode(bytes[i]!)
+  return btoa(bin)
+}
+
+/**
+ * 把 addAppCommand 生成的脚本放到服务器后台执行并立即返回。
+ * 安装依赖可能要几分钟，不能一直占着一次 SSH exec（会超时/看起来卡住），
+ * 改由前端轮询 addAppLogCommand 读取 /tmp/xb-add-<名称>.log 判断进度。
+ */
+export function addAppLaunchCommand(name: string, script: string): string {
+  const safe = sanitizeAppName(name)
+  const b64 = b64Utf8(script)
+  return [
+    `rm -f /tmp/xb-add-${safe}.log`,
+    `printf %s '${b64}' | base64 -d > /tmp/xb-add-${safe}.sh`,
+    `setsid nohup /bin/bash /tmp/xb-add-${safe}.sh > /tmp/xb-add-${safe}.log 2>&1 < /dev/null & echo XB_ADD_STARTED`,
+  ].join('\n')
+}
+
+export function addAppLogCommand(name: string, lines = 30): string {
+  const safe = sanitizeAppName(name)
+  const log = `/tmp/xb-add-${safe}.log`
+  return `f=${log}; if [ -f "$f" ]; then tail -n ${lines} "$f"; else echo XB_ADD_MISSING; fi`
 }
 
 export function addAppCommand(opts: {
@@ -430,7 +533,7 @@ export function addAppCommand(opts: {
   domains?: string[]
   reqPath?: string
 }) {
-  const name = opts.name.trim().replace(/[^\w.-]/g, '_') || 'app'
+  const name = sanitizeAppName(opts.name)
   const dir = (opts.path.trim() || `/www/wwwroot/${name}`).replace(/\/+$/, '') || '/'
   const port = safePort(opts.port)
   const user = (opts.runUser || 'www').trim()
@@ -448,21 +551,30 @@ export function addAppCommand(opts: {
   const portPattern = port ? `[:.]${port}[[:space:]]` : ''
 
   const lines: string[] = [
+    `echo ${shQuote(`[xb] 开始部署 ${name}（目录 ${dir}，运行用户 ${user}）`)}`,
     `mkdir -p ${shQuote(dir)}`,
     `u=${shQuote(user)}; id "$u" >/dev/null 2>&1 || u=root`,
     // 1) 停掉面板上次建的同名 systemd 单元（若存在）
     `if command -v systemctl >/dev/null 2>&1; then systemctl stop ${shQuote(unitName)} >/dev/null 2>&1 || true; fi`,
     // 2) 按工作目录精确停掉本项目遗留进程：TERM → 0.5s → KILL
-    `D=${shQuote(dir)}; DD=$(cd "$D" 2>/dev/null && pwd -P)`,
+    `D=${shQuote(dir)}; DD=$(cd "$D" 2>/dev/null && pwd -P); [ -n "$DD" ] || DD="$D"`,
     ...killAppLeftoversScript(name, false),
     'sleep 0.5',
     ...killAppLeftoversScript(name, true),
+    `echo ${shQuote('[xb] 旧进程已清理')}`,
   ]
   if (opts.reqPath) {
-    lines.push(`su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && pip3 install -r ${shQuote(opts.reqPath)} -q || true`)}`)
+    lines.push(
+      `echo ${shQuote('[xb] 安装 Python 依赖…')}`,
+      `su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && pip3 install -r ${shQuote(opts.reqPath)} -q || true`)}`,
+    )
   }
   if (opts.kind === 'node') {
-    lines.push(`su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && ${pkg} install --omit=dev >/dev/null 2>&1 || ${pkg} install >/dev/null 2>&1 || true`)}`)
+    lines.push(
+      `echo ${shQuote(`[xb] 安装依赖（${pkg} install），网络慢时可能需要几分钟…`)}`,
+      `su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && ${pkg} install --omit=dev --no-audit --no-fund || ${pkg} install --no-audit --no-fund || true`)}`,
+      `echo ${shQuote('[xb] 依赖处理完成')}`,
+    )
   }
   if (opts.openPort && port) {
     lines.push(
@@ -504,19 +616,27 @@ export function addAppCommand(opts: {
     )
   } else {
     lines.push(
-      `su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && setsid nohup ${cmd} >> ${shQuote(log)} 2>&1 < /dev/null & echo $!`)}`,
+      `echo ${shQuote(`[xb] 启动进程：${cmd}`)}`,
+      `su -s /bin/bash "$u" -c ${shQuote(`cd ${shQuote(dir)} && setsid nohup /bin/bash -c ${shQuote(cmd)} >> ${shQuote(log)} 2>&1 < /dev/null & echo $!`)}`,
     )
     if (port) {
       lines.push(
         'ok=""',
-        'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do',
+        // 最多等 20 秒（Next.js 等服务启动后要几秒才监听）；进程已退出则提前失败
+        'for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do',
         `  if ss -lnt 2>/dev/null | grep -qE ${shQuote(portPattern)}; then ok=1; break; fi`,
-        '  sleep 0.3',
+        ...cwdAliveSnippet('  ').map((s) => s.replace(/^  /, '  ')),
+        '  if [ -z "$alive" ] && [ "$i" -ge 6 ]; then break; fi',
+        '  sleep 0.5',
         'done',
-        `if [ -n "$ok" ]; then echo XB_APP_OK; else echo ${shQuote('XB_APP_FAIL:启动后端口未监听，最近日志：')}"$(tail -n 3 ${shQuote(log)} 2>/dev/null | tr '\\n' ' ')"; fi`,
+        `if [ -n "$ok" ]; then echo XB_APP_OK; else echo ${shQuote('XB_APP_FAIL:启动后端口未监听，最近日志：')}"$(tail -n 5 ${shQuote(log)} 2>/dev/null | tr '\\n' ' ')"; fi`,
       )
     } else {
-      lines.push('sleep 1', 'echo XB_APP_OK')
+      lines.push(
+        'sleep 1.5',
+        ...cwdAliveSnippet(),
+        `if [ -n "$alive" ]; then echo XB_APP_OK; else echo ${shQuote('XB_APP_FAIL:进程启动后立即退出，最近日志：')}"$(tail -n 5 ${shQuote(log)} 2>/dev/null | tr '\\n' ' ')"; fi`,
+      )
     }
   }
   if (opts.domains?.length) {

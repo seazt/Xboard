@@ -47,6 +47,7 @@ const emit = defineEmits<{
   create: [payload: ReturnType<typeof emptyForm> & { profileId: string }]
   removeRow: [row: SiteRow]
   toggle: [site: RemoteSite]
+  toggleRun: [row: SiteRow, action: 'start' | 'stop']
   settings: [site: RemoteSite]
 }>()
 
@@ -244,6 +245,8 @@ function openEdit(row: SiteRow) {
     jvmOpts: p?.startCmd ? jvmFromStart(p.startCmd) : '-Xmx1024M -Xms256M',
     remark: p?.remark || row.site?.remark || '',
     autoDeploy: p?.autoDeploy || false,
+    // 已有 Node 项目的启动命令不是默认 npm start 时，标记为自定义，避免保存设置时被重置
+    startOpt: p?.startCmd && p.startCmd.trim() !== 'npm start' ? 'custom' : 'start',
   }
   showForm.value = true
 }
@@ -402,12 +405,17 @@ function isAppKind(k: SiteKind) {
   return k === 'java' || k === 'node' || k === 'go' || k === 'python' || k === 'net'
 }
 
+function isRowRunning(row: SiteRow) {
+  if (row.site) return row.site.status === 'running'
+  return row.project?.lastStatus === 'success'
+}
+
 function statusText(row: SiteRow) {
-  if (row.project && (props.deployingId === row.project.id || row.project.lastStatus === 'running')) return '部署中'
-  if (row.site?.status === 'running') return '运行中'
-  if (row.site?.status === 'stopped') return isAppKind(kind.value) ? '未启动' : '已停止'
-  if (row.project?.lastStatus === 'success') return '运行中'
-  if (row.project?.lastStatus === 'fail') return isAppKind(kind.value) ? '未启动' : '已停止'
+  if (row.project && props.deployingId === row.project.id) return '部署中'
+  if (isRowRunning(row)) return '运行中'
+  if (row.site?.status === 'stopped' || row.project?.lastStatus === 'fail') {
+    return isAppKind(kind.value) ? '未启动' : '已停止'
+  }
   return isAppKind(kind.value) ? '未启动' : '未部署'
 }
 
@@ -525,7 +533,15 @@ function openRowSettings(row: SiteRow) {
   openEdit(row)
 }
 
+function isRunToggleKind(k: SiteKind) {
+  return k === 'node' || k === 'go' || k === 'python' || k === 'net'
+}
+
 function toggleRow(row: SiteRow) {
+  if (isRunToggleKind(kind.value)) {
+    emit('toggleRun', row, isRowRunning(row) ? 'stop' : 'start')
+    return
+  }
   const site = siteFromRow(row)
   if (site) emit('toggle', site)
 }
@@ -612,6 +628,8 @@ function envTitle() {
                 @click="ciJobFor(row) && triggerCiRelease(ciJobFor(row)!)"
               >{{ ciRunningId === ciJobFor(row)?.id ? '构建中' : '发版' }}</button>
               <button v-else-if="row.project?.gitUrl" type="button" :disabled="deployingId === row.project.id" @click="emit('deploy', row.project)">部署</button>
+              <button v-if="isRunToggleKind(kind) && (row.project || row.site)" type="button" @click="toggleRow(row)">{{ isRowRunning(row) ? '停止' : '启动' }}</button>
+              <button v-if="row.project" type="button" @click="emit('logs', row.project)">日志</button>
               <button type="button" @click="openRowSettings(row)">设置</button>
               <button type="button" class="danger" @click="emit('removeRow', row)">删除</button>
             </span>

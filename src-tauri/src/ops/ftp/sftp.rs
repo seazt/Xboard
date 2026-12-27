@@ -833,7 +833,10 @@ pub(super) fn exec_with_session(session: &Session, command: &str, timeout: Durat
             Err(_) => break,
         }
     }
-    let _ = channel.wait_close();
+    // 超时后远端命令可能仍在跑：不能 wait_close（会一直阻塞工作线程），直接返回让调用方拿到超时结果
+    if !timed_out {
+        let _ = channel.wait_close();
+    }
     let code = channel.exit_status().unwrap_or(-1);
     let mut out = String::from_utf8_lossy(&stdout).into_owned();
     let err = String::from_utf8_lossy(&stderr).into_owned();

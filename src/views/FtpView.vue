@@ -53,18 +53,29 @@ import { isQuotaLimitError, useSessionsStore } from '@/stores/sessions'
 import { normalizeRemotePath, parseTerminalCwd } from '@/utils/termCwd'
 import {
   addAppCommand,
+  addAppLaunchCommand,
+  addAppLogCommand,
   addJavaCommand,
   addSiteCommand,
   discoverSitesCommand,
   parseSiteScan,
   removeSiteCommand,
+  sanitizeAppName,
   toggleSiteCommand,
   type RemoteSite,
   type RemoteSiteScan,
 } from '@/utils/remoteSites'
 import { useDeployStore, type DeployProject } from '@/stores/deployProjects'
 import { ensureCiAuto } from '@/utils/ciAuto'
-import { deployStatusCommand, parseDeployStatus, parseProbe, probeProjectCommand, startDeployCommand } from '@/utils/deployCi'
+import {
+  controlProjectCommand,
+  deployStatusCommand,
+  parseDeployStatus,
+  parseProbe,
+  probeProjectCommand,
+  readProjectLogCommand,
+  startDeployCommand,
+} from '@/utils/deployCi'
 import {
   acmeStatusCommand,
   parseAcmeStatus,
@@ -100,6 +111,7 @@ const deployingId = ref('')
 const deployLogOpen = ref(false)
 const deployLogText = ref('')
 const deployLogName = ref('')
+const deployLogProjectId = ref('')
 let deployPoll: number | null = null
 const acmeBusy = ref(false)
 let acmePoll: number | null = null
@@ -690,7 +702,15 @@ async function loadSiteScan() {
   }
   siteLoading.value = true
   try {
-    const out = await api.ftpExec(sid, discoverSitesCommand())
+    const pid = activeTab.value?.profileId || activeProfileId.value
+    // 把本机记住的 app 项目一起传给扫描脚本，用于按进程工作目录/端口实时判断运行状态
+    const extra = pid
+      ? deployStore
+          .listByProfile(pid)
+          .filter((p) => ['node', 'go', 'python', 'net', 'java'].includes(p.kind))
+          .map((p) => ({ name: p.name, path: p.path, kind: p.kind, port: p.port, remark: p.remark }))
+      : []
+    const out = await api.ftpExec(sid, discoverSitesCommand(extra))
     siteScan.value = parseSiteScan(out)
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
@@ -760,9 +780,18 @@ async function runDeploy(project: DeployProject) {
 
 function pollDeploy(id: string) {
   stopDeployPoll()
+  const deadline = Date.now() + 30 * 60 * 1000
   const tick = async () => {
     const sid = activeSessionId.value
     if (!sid) return
+    if (Date.now() > deadline) {
+      deployingId.value = deployingId.value === id ? '' : deployingId.value
+      stopDeployPoll()
+      deployStore.update(id, { lastStatus: 'fail', lastLog: deployLogText.value || '部署超时' })
+      deployLogText.value = `${deployLogText.value}\n\n[部署任务超时，已停止跟踪；请到服务器查看 /tmp/xb-d-* 日志]`.trim()
+      message.warning('部署任务仍在执行或已超时，已停止轮询，请稍后刷新状态')
+      return
+    }
     try {
       const parsed = parseDeployStatus(await api.ftpExec(sid, deployStatusCommand(id)))
       const status = parsed.status === 'idle' && deployingId.value === id ? 'running' : parsed.status
@@ -799,11 +828,50 @@ function pollDeploy(id: string) {
   void tick()
 }
 
+async function fetchRemoteLogs(project: DeployProject) {
+  const sid = activeSessionId.value
+  if (!sid) return
+  if (deployingId.value === project.id) {
+    if (!deployLogText.value) deployLogText.value = project.lastLog || '正在部署中，稍后自动刷新…'
+    return
+  }
+  try {
+    // 本地记录可能是旧的（例如上次部署中途退出），先向服务器确认部署状态，避免误判后一直不拉日志
+    if (project.lastStatus === 'running') {
+      const st = parseDeployStatus(await api.ftpExec(sid, deployStatusCommand(project.id), 20))
+      if (deployLogProjectId.value !== project.id) return
+      if (st.status === 'running') {
+        deployingId.value = project.id
+        pollDeploy(project.id)
+        return
+      }
+      deployStore.update(project.id, {
+        lastStatus: st.status === 'success' || st.status === 'fail' ? st.status : 'idle',
+        lastLog: st.log || project.lastLog,
+      })
+    }
+    deployLogText.value = project.lastLog || '正在读取服务器日志…'
+    const out = await api.ftpExec(sid, readProjectLogCommand(project), 25)
+    if (deployLogProjectId.value !== project.id) return
+    deployLogText.value = out.trim() || '暂无日志'
+  } catch (e) {
+    if (deployLogProjectId.value !== project.id) return
+    deployLogText.value = `读取服务器日志失败：${String(e)}`
+  }
+}
+
+function refreshDeployLogs() {
+  const p = deployStore.projects.find((x) => x.id === deployLogProjectId.value)
+  if (!p) return
+  void fetchRemoteLogs(p)
+}
+
 function openDeployLogs(project: DeployProject) {
   deployLogName.value = project.name
-  deployLogText.value = project.lastLog || '暂无日志'
+  deployLogProjectId.value = project.id
+  deployLogText.value = project.lastLog || '正在读取服务器日志…'
   deployLogOpen.value = true
-  if (project.lastStatus === 'running' || deployingId.value === project.id) pollDeploy(project.id)
+  void fetchRemoteLogs(project)
 }
 
 async function runSiteExec(command: string) {
@@ -1034,28 +1102,65 @@ async function createSite(payload: Parameters<typeof addSiteCommand>[0] & { prof
   const sid = activeSessionId.value
   if (!sid) return
   const isApp = payload.kind === 'node' || payload.kind === 'go' || payload.kind === 'python' || payload.kind === 'net'
-  const loading = isApp ? message.loading('正在安装依赖并启动项目，请稍候…', { duration: 0 }) : null
   try {
-    const cmd =
-      payload.kind === 'java'
-        ? addJavaCommand(payload)
-        : isApp
-          ? addAppCommand(payload)
-          : addSiteCommand(payload)
-    // app 类会在服务器上执行 npm/pip 安装再拉起进程，给足超时；成功与否以脚本输出的 XB_APP_OK / XB_APP_FAIL 为准
-    const out = isApp ? await api.ftpExec(sid, cmd, 180) : await api.ftpExec(sid, cmd)
-    if (isApp) {
-      const fail = out.match(/XB_APP_FAIL:([^\n]*)/)?.[1]?.trim()
-      if (fail) {
-        message.error(`添加失败：${fail.slice(0, 300)}`, { duration: 6000 })
+    if (!isApp) {
+      const cmd = payload.kind === 'java' ? addJavaCommand(payload) : addSiteCommand(payload)
+      await api.ftpExec(sid, cmd)
+      message.success('已添加')
+    } else {
+      // app 类安装依赖可能要好几分钟：不再单次长 exec（会超时且界面一直转圈），
+      // 改为后台跑脚本 + 复用日志弹窗轮询 /tmp/xb-add-<名称>.log 显示实时进度
+      const safeName = sanitizeAppName(payload.name)
+      const script = addAppCommand(payload)
+      deployLogName.value = payload.name
+      deployLogText.value = '正在提交部署任务…'
+      deployLogOpen.value = true
+      const launchOut = await api.ftpExec(sid, addAppLaunchCommand(payload.name, script), 20)
+      if (!launchOut.includes('XB_ADD_STARTED')) {
+        message.error(`提交部署任务失败：${launchOut.trim().slice(-200) || '服务器无返回'}`, { duration: 6000 })
         return
       }
-      if (!out.includes('XB_APP_OK')) {
-        message.warning(`未确认项目启动成功：${out.trim().slice(-200) || '服务器无返回'}`, { duration: 6000 })
+      const deadline = Date.now() + 10 * 60 * 1000
+      let outcome: 'ok' | 'fail' | 'timeout' | 'aborted' = 'timeout'
+      let failMsg = ''
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1500))
+        if (!ftpViewAlive || activeSessionId.value !== sid) {
+          outcome = 'aborted'
+          break
+        }
+        let out = ''
+        try {
+          out = await api.ftpExec(sid, addAppLogCommand(payload.name), 15)
+        } catch {
+          // 单次轮询失败（例如排队/短暂超时）不终止，等下一轮
+          continue
+        }
+        if (out.includes('XB_ADD_MISSING')) continue
+        if (out.trim()) deployLogText.value = out.trim()
+        const fail = out.match(/XB_APP_FAIL:([^\n]*)/)?.[1]?.trim()
+        if (fail) {
+          outcome = 'fail'
+          failMsg = fail
+          break
+        }
+        if (out.includes('XB_APP_OK')) {
+          outcome = 'ok'
+          break
+        }
+      }
+      if (outcome === 'fail') {
+        message.error(`添加失败：${failMsg.slice(0, 300)}`, { duration: 6000 })
         return
       }
+      if (outcome === 'aborted') return
+      if (outcome === 'timeout') {
+        message.warning(`安装/启动仍未结束，请稍后刷新查看，或到服务器查看 /tmp/xb-add-${safeName}.log`, { duration: 8000 })
+        return
+      }
+      deployLogOpen.value = false
+      message.success('已添加并启动')
     }
-    message.success(isApp ? '已添加并启动' : '已添加')
     const item = deployStore.add({
       profileId: payload.profileId,
       name: payload.name,
@@ -1075,20 +1180,26 @@ async function createSite(payload: Parameters<typeof addSiteCommand>[0] & { prof
     if (payload.autoDeploy && payload.gitUrl) runDeploy(item)
   } catch (e) {
     message.error(String(e))
-  } finally {
-    loading?.destroy()
   }
 }
 
 async function removeSiteRow(row: { name: string; site?: RemoteSite; project?: DeployProject }) {
+  const willStop = !!row.project && ['node', 'go', 'python', 'net'].includes(row.project.kind)
   dialog.warning({
     title: '删除站点',
-    content: `确定删除「${row.name}」？配置文件会从 Nginx 移除。`,
+    content: `确定删除「${row.name}」？${willStop ? '会先停止该项目的应用进程，' : ''}配置文件会从 Nginx 移除。`,
     positiveText: '删除',
     negativeText: '取消',
     onPositiveClick: async () => {
       const sid = activeSessionId.value
       try {
+        if (sid && row.project && willStop) {
+          try {
+            await api.ftpExec(sid, controlProjectCommand(row.project, 'stop'), 30)
+          } catch {
+            // 停止失败不阻塞删除，但下面会继续移除配置和记录
+          }
+        }
         if (sid && row.site) await api.ftpExec(sid, removeSiteCommand(row.site))
         if (row.project) deployStore.remove(row.project.id)
         message.success('已删除')
@@ -1119,6 +1230,50 @@ async function toggleSite(site: RemoteSite) {
       return
     }
     await api.ftpExec(sid, toggleSiteCommand(site))
+    await loadSiteScan()
+  } catch (e) {
+    message.error(String(e))
+  }
+}
+
+async function toggleSiteRun(
+  row: { name: string; path: string; site?: RemoteSite; project?: DeployProject },
+  action: 'start' | 'stop',
+) {
+  const sid = activeSessionId.value
+  if (!sid) return
+  const site = row.site
+  const project: DeployProject =
+    row.project ||
+    ({
+      id: row.name,
+      profileId: activeProfileId.value || '',
+      name: row.name,
+      kind: site?.kind || 'node',
+      gitUrl: '',
+      branch: 'main',
+      path: row.path || site?.path || '',
+      domain: '',
+      port: site?.port || '',
+      proxyTarget: '',
+      buildCmd: '',
+      startCmd: '',
+      remark: '',
+      autoDeploy: false,
+    } as DeployProject)
+  try {
+    const out = await api.ftpExec(sid, controlProjectCommand(project, action), 45)
+    const fail = out.match(/XB_CTL_FAIL:(.*)/)?.[1]?.trim()
+    const ok = out.match(/XB_CTL_OK:(.*)/)?.[1]?.trim()
+    if (fail) {
+      message.error(`${action === 'stop' ? '停止' : '启动'}失败：${fail.slice(0, 240)}`)
+    } else if (!ok) {
+      message.warning(`${action === 'stop' ? '停止' : '启动'}未确认成功：${out.trim().slice(0, 200) || '服务器无返回'}`)
+    } else {
+      const warn = action === 'stop' && ok.includes('仍被其他进程监听')
+      if (warn) message.warning(ok.slice(0, 240))
+      else message.success(ok.slice(0, 120))
+    }
     await loadSiteScan()
   } catch (e) {
     message.error(String(e))
@@ -2295,6 +2450,7 @@ onUnmounted(() => aiDrawer.unregister('ftp'))
           @open-path="openDeployPath"
           @deploy="runDeploy"
           @logs="openDeployLogs"
+          @toggle-run="toggleSiteRun"
           @exec="runSiteExec"
           @inspect="inspectRemote"
           @create="createSite"
@@ -2458,6 +2614,7 @@ onUnmounted(() => aiDrawer.unregister('ftp'))
       <pre class="deploy-log">{{ deployLogText || '暂无输出' }}</pre>
       <template #footer>
         <div class="modal-actions">
+          <NButton :disabled="!deployLogProjectId" @click="refreshDeployLogs">刷新日志</NButton>
           <NButton @click="deployLogOpen = false">关闭</NButton>
         </div>
       </template>
@@ -3010,12 +3167,14 @@ onUnmounted(() => aiDrawer.unregister('ftp'))
   margin: 0;
   max-height: 420px;
   overflow: auto;
-  padding: 12px;
+  padding: 12px 14px;
   border-radius: 8px;
-  background: var(--xb-bg, #0f1115);
-  color: #d7e0ea;
-  font-size: 12px;
-  line-height: 1.55;
+  border: 1px solid #1f2937;
+  background: #111827;
+  color: #e6edf3;
+  font-size: 13px;
+  line-height: 1.6;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   white-space: pre-wrap;
   word-break: break-word;
 }
