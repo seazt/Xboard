@@ -1,0 +1,102 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--green:#10b981;--green-d:#059669;--mint:#34d399;--ink:#0d1914;--text:#122019;--muted:#5b6b62;--line:#dfe8e3;--bg:#f5f8f6;--amber:#f59e0b}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+body{overflow:hidden}
+.mono{font-family:Consolas,"Cascadia Mono",monospace}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;font-weight:700;font-size:14px;padding:0 20px;height:46px}
+.btn-green{background:#10b981;color:#052115;box-shadow:0 8px 26px rgba(16,185,129,.24)}
+a{text-decoration:none;color:inherit}
+.wrap{width:1280px;margin:0 auto}
+.badge-new{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#fef3c7;color:#b45309;font-size:11px;font-weight:800;letter-spacing:.03em}
+.badge-enhance{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:800}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.win{border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden;background:#fff;color:var(--text);box-shadow:0 30px 80px rgba(0,0,0,.42),0 0 0 1px rgba(16,185,129,.15)}
+.win-bar{height:38px;background:#f8faf9;border-bottom:1px solid #e7eeea;display:flex;align-items:center;gap:8px;padding:0 13px;font-size:11px;color:#4f6057}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.win-nav{height:40px;border-bottom:1px solid #edf2ef;display:flex;align-items:center;padding:0 14px;gap:20px;font-size:11px;color:#596b61;background:#fff}
+.win-nav .active{color:#059669;font-weight:800;position:relative}
+.win-nav .active:after{content:"";position:absolute;left:0;right:0;bottom:-13px;height:2px;background:#10b981}
+
+body{width:1440px;height:1060px;background:radial-gradient(circle at 50% 30%,#ffffff,#eaf2ed);color:var(--text)}
+
+.m-top{height:52px;background:#0b1611;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:0 16px;font-size:16px;font-weight:900;border-bottom:1px solid rgba(255,255,255,.08)}
+.m-hero{background:radial-gradient(260px 200px at 85% 20%,rgba(16,185,129,.22),transparent),#0b1611;color:#fff;padding:22px 18px 26px}
+.m-h1{font-size:30px;line-height:1.22;font-weight:900;letter-spacing:-.6px;margin-top:14px}
+.m-card{margin:14px 14px 0;background:#fff;border:1px solid #e2ebe6;border-radius:16px;padding:16px;box-shadow:0 6px 20px rgba(20,45,32,.04)}
+
+</style></head><body>
+<div style="text-align:center;padding-top:40px">
+  <div style="font-size:12px;font-weight:800;letter-spacing:.14em;color:#059669">MOBILE RESPONSIVE PREVIEW</div>
+  <h2 style="font-size:30px;margin-top:8px;font-weight:900">移动端同样先讲清楚定位，下载与源码入口触手可及</h2>
+  <p style="color:#64748b;font-size:14px;margin-top:8px">窄屏收敛为单列卡片，导航折叠进菜单；署名说明与下载区放在高优先级位置</p>
+</div>
+<div style="display:flex;justify-content:center;gap:84px;margin-top:34px">
+  
+<div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+  <div style="width:376px;height:820px;border-radius:42px;background:#0b1310;padding:11px;box-shadow:0 28px 60px rgba(15,35,24,.20),0 0 0 1px #cbd5ce">
+    <div style="width:354px;height:798px;border-radius:32px;background:#fff;overflow:hidden;position:relative">
+      <div style="height:28px;background:#0b1611;display:flex;justify-content:center;align-items:center"><div style="width:94px;height:18px;border-radius:99px;background:#000"></div></div>
+      <div style="font-family:'Microsoft YaHei',sans-serif">
+  <div class="m-top"><span>Xboard</span><span style="font-size:11px;background:rgba(16,185,129,.18);color:#6ee7b7;padding:3px 6px;border-radius:5px;margin-left:4px">增强版</span><span style="margin-left:auto"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#e2efe8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span></div>
+  <div class="m-hero">
+    <div style="display:inline-flex;align-items:center;gap:5px;color:#6ee7b7;font-size:10.5px;border:1px solid rgba(52,211,153,.28);padding:5px 8px;border-radius:99px">基于 Mars 开源 Xboard 二次开发</div>
+    <div class="m-h1">从设备报文到云端，<br><span style="color:#34d399">一个窗口调通</span></div>
+    <p style="font-size:12.5px;line-height:1.7;color:#b6c6bd;margin-top:12px">串口 / 网口 / Modbus 通信调试、MQTT + AI 报文解读，以及数据库与服务器运维。</p>
+    <div style="background:#10b981;color:#052115;font-weight:800;text-align:center;border-radius:10px;padding:12px;font-size:13.5px;margin-top:18px">下载 Windows 版 v1.3.4</div>
+    <div style="border:1px solid rgba(255,255,255,.18);color:#e5efe9;font-weight:700;text-align:center;border-radius:10px;padding:11px;font-size:13px;margin-top:9px">查看 GitHub 源码</div>
+  </div>
+  <div class="m-card" style="margin-top:0;border-radius:0;border-left:0;border-right:0;padding:12px 16px;background:#f8fbfa">
+    <div style="display:flex;gap:10px;font-size:10.5px;color:#047857;font-weight:700;flex-wrap:wrap"><span>✓ 本地优先</span><span>✓ 自带模型 Key</span><span>✓ Windows 10/11</span></div>
+  </div>
+  <div class="m-card">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">通信调试</b><span class="badge-new">NEW</span></div>
+    <div style="font-size:11px;color:#64748b;margin-top:5px">串口 + TCP/UDP + Modbus RTU/TCP</div>
+    <div class="mono" style="background:#0f1f18;color:#a7f3d0;border-radius:10px;padding:10px;font-size:10px;line-height:1.75;margin-top:10px">TX 01 03 00 00 00 04 44 09<br><span style="color:#34d399">RX 01 03 08 00 FA 00 B4 ...</span></div>
+  </div>
+  <div class="m-card">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:14px">MQTT 调试 + AI</b><span class="badge-new">NEW</span></div>
+    <p style="font-size:11.5px;color:#64748b;line-height:1.65;margin-top:7px">主题树订阅、报文 AI 解读、推荐过滤器确认后添加。</p>
+  </div>
+</div>
+      <div style="position:absolute;bottom:6px;left:0;right:0;height:5px;display:flex;justify-content:center"><div style="width:110px;height:5px;border-radius:99px;background:#cbd5e1"></div></div>
+    </div>
+  </div>
+  <div style="font-size:14px;font-weight:800;color:#334155;background:#fff;padding:6px 18px;border-radius:99px;border:1px solid #dfe8e3">首屏 · 品牌定位 + 主 CTA + 亮点预览</div>
+</div>
+  
+<div style="display:flex;flex-direction:column;align-items:center;gap:12px">
+  <div style="width:376px;height:820px;border-radius:42px;background:#0b1310;padding:11px;box-shadow:0 28px 60px rgba(15,35,24,.20),0 0 0 1px #cbd5ce">
+    <div style="width:354px;height:798px;border-radius:32px;background:#fff;overflow:hidden;position:relative">
+      <div style="height:28px;background:#0b1611;display:flex;justify-content:center;align-items:center"><div style="width:94px;height:18px;border-radius:99px;background:#000"></div></div>
+      <div style="font-family:'Microsoft YaHei',sans-serif;background:#f5f8f6;padding-bottom:24px">
+  <div class="m-top"><span>产品功能</span><span style="margin-left:auto"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="#e2efe8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 7h16M4 12h16M4 17h16"/></svg></span></div>
+  <div class="m-card" style="margin-top:14px">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:15px">开源说明与致谢</b><span class="tag" style="background:#ecfdf5;color:#047857;font-size:10px;padding:3px 7px">非官方分支</span></div>
+    <p style="font-size:11.5px;color:#4f6057;line-height:1.7;margin-top:9px">基于<strong>程序员 Mars</strong> 开源 Xboard 二次开发，由 seazt 独立维护。上游版权归原作者及贡献者所有。</p>
+    <div style="display:flex;gap:8px;margin-top:11px;font-size:11px;font-weight:700;color:#047857"><span style="background:#ecfdf5;padding:6px 9px;border-radius:7px">上游仓库 ↗</span><span style="background:#f1f5f9;padding:6px 9px;border-radius:7px;color:#334155">本分支源码 ↗</span></div>
+  </div>
+  <div class="m-card">
+    <div style="font-size:11px;font-weight:800;color:#059669">DOWNLOAD</div>
+    <b style="font-size:19px;display:block;margin-top:4px">Windows 桌面版</b>
+    <p style="font-size:11.5px;color:#64748b;margin-top:6px">v1.3.4 · x64 安装包 · 约 23.2 MB</p>
+    <div style="background:#10b981;color:#052115;font-weight:800;text-align:center;border-radius:10px;padding:11px;font-size:13px;margin-top:12px">立即下载</div>
+    <div style="display:flex;justify-content:center;gap:20px;color:#059669;font-size:11.5px;font-weight:700;margin-top:10px"><span>SHA-256</span><span>历史版本</span><span>源码构建</span></div>
+  </div>
+  <div class="m-card">
+    <b style="font-size:13.5px">常见问题</b>
+    <div style="font-size:12px;color:#334155;padding:11px 0 0;line-height:1.5">与官方版有什么区别？ <span style="float:right;color:#94a3b8">+</span></div>
+    <div style="font-size:12px;color:#334155;padding:11px 0 0;line-height:1.5">连接配置会上传吗？ <span style="float:right;color:#94a3b8">+</span></div>
+  </div>
+  <div style="margin:16px 14px 0;background:#0b1611;color:#8ea699;border-radius:16px;padding:18px;font-size:11px;line-height:1.8">
+    <div style="color:#fff;font-weight:900;font-size:16px">Xboard 增强分支</div>
+    基于开源 Xboard 二次开发<br>上游：程序员 Mars / Xboard<br>许可：MITNC-1.0<br>© 2026 分支维护者
+  </div>
+</div>
+      <div style="position:absolute;bottom:6px;left:0;right:0;height:5px;display:flex;justify-content:center"><div style="width:110px;height:5px;border-radius:99px;background:#cbd5e1"></div></div>
+    </div>
+  </div>
+  <div style="font-size:14px;font-weight:800;color:#334155;background:#fff;padding:6px 18px;border-radius:99px;border:1px solid #dfe8e3">下半屏 · 开源署名 + 下载 + 精简页脚</div>
+</div>
+</div>
+</body></html>

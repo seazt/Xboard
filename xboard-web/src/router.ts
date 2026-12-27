@@ -60,8 +60,25 @@ router.beforeEach(async (to) => {
   }
 })
 
+const routeTitles: Record<string, string> = {
+  home: 'Xboard 增强分支 — 通信调试、MQTT 与开发运维一体化桌面工作台',
+  community: '开源社区与资源 — Xboard 增强分支',
+  contributors: '贡献者与仓库 — Xboard 增强分支',
+  feedback: '问题反馈 — Xboard 增强分支',
+  pricing: '会员定价 — Xboard 增强分支',
+  changelog: '更新日志 — Xboard 增强分支',
+  releases: '历史版本 — Xboard 增强分支',
+  docs: '使用文档 — Xboard 增强分支',
+  'admin-login': '管理后台登录 — Xboard 增强分支',
+}
+
 router.afterEach((to) => {
   trackVisit(to.fullPath.split('?')[0] || '/')
+  if (typeof to.name === 'string' && routeTitles[to.name]) {
+    document.title = routeTitles[to.name]
+  } else if (to.path.startsWith('/admin')) {
+    document.title = '管理后台 — Xboard 增强分支'
+  }
 })
 
 export default router

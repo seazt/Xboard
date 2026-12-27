@@ -5,26 +5,29 @@ import { t } from '../locale'
 <template>
   <main class="subpage wrap">
     <h1>{{ t("使用文档", "Documentation") }}</h1>
-    <p class="lead">{{ t("从安装、建连到日常查询和远程运维，按模块查阅即可。桌面客户端支持 Windows 和 macOS。", "Set up Xboard on Windows or macOS, connect to databases and work with remote servers.") }}</p>
+    <p class="lead">{{ t("基于开源 Xboard 二次开发的增强分支，新增通信调试与 MQTT 工作台。当前主要发布 Windows 10/11 安装包，其它平台可按源码说明构建。", "An enhanced fork of open-source Xboard adding Comm and MQTT workspaces. Windows 10/11 packages are published first.") }}</p>
     <div class="doc-nav">
       <aside>
         <a href="#install">{{ t("安装", "Installation") }}</a>
         <a href="#connect">{{ t("新建连接", "New connections") }}</a>
+        <a href="#comm">{{ t("通信调试与 Modbus", "Serial & Modbus") }}</a>
+        <a href="#mqtt">MQTT</a>
         <a href="#database">{{ t("数据库工作台", "Database workspace") }}</a>
         <a href="#redis">Redis</a>
         <a href="#ssh">{{ t("SSH 与文件", "SSH and files") }}</a>
         <a href="#ai">{{ t("配置与使用 AI", "AI setup") }}</a>
         <a href="#settings">{{ t("外观与托盘", "Appearance and tray") }}</a>
         <a href="#cloud">{{ t("账号与同步", "Accounts and sync") }}</a>
+        <a href="#opensource">{{ t("开源与许可证", "Open source & license") }}</a>
       </aside>
       <div class="card-list">
         <article id="install" class="card">
           <h2>{{ t("安装", "Installation") }}</h2>
-          <p>{{ t("在官网点击「下载」，选择适合你系统的安装包。", "Select Download on the home page and choose your operating system.") }}</p>
+          <p>{{ t("在首页点击「下载」，安装包来自本分支发布服务（注意与上游 xboard.com.cn 的 2.x 版本区分）。", "Download from this site’s release service — version numbers (1.3.x) are independent of upstream xboard.com.cn (2.x).") }}</p>
           <h3>{{ t("安装步骤", "Install the app") }}</h3>
           <ul>
-            <li>{{ t("Windows 用户运行安装程序，按提示完成安装。", "On Windows, run the installer and follow the prompts.") }}</li>
-            <li>{{ t("macOS 用户打开 dmg，把", "On macOS, open the DMG and drag ") }} <strong>Xboard.app</strong> {{ t("拖进「应用程序」。", " to Applications.") }}</li>
+            <li>{{ t("Windows 用户运行 NSIS 安装程序（-setup.exe）。因未配置商业签名证书，SmartScreen 可能提示未知发布者，可核对页面 SHA-256。", "Run the NSIS installer (-setup.exe). SmartScreen may warn since there is no commercial code-signing certificate.") }}</li>
+            <li>{{ t("macOS 未发布预编译包时，可按仓库 README 的从源码构建说明自行打包。", "If no macOS package is listed, follow the build-from-source steps in the repository README.") }}</li>
             <li>{{ t("首次打开若提示「未验证开发者」，请在 Finder 中右键应用选择「打开」，确认后再启动。", "If macOS cannot verify the developer, check that the download is from a trusted source before opening it in Finder.") }}</li>
             <li>{{ t("也可到「系统设置 → 隐私与安全性」中允许本次打开。", "Review the app in System Settings → Privacy & Security.") }}</li>
           </ul>
@@ -36,18 +39,40 @@ import { t } from '../locale'
           <p>{{ t("首页、数据库页或 SSH 页点击「新建」。第一步按类型选择，", "Select New on the home, database or SSH page. ") }}<strong>{{ t("上面是数据库", "Database connections appear at the top") }}</strong>，<strong>{{ t("下面是服务器", "Servers appear below") }}</strong>。</p>
           <h3>{{ t("数据库", "Databases") }}</h3>
           <ul>
-            <li>{{ t("可直接连接并浏览：MySQL、MariaDB、Redis、SQLite。", "Connect to MySQL, MariaDB, Redis and SQLite.") }}</li>
-            <li>{{ t("可先保存配置、后续开放在线浏览：PostgreSQL、SQL Server、Oracle、MongoDB。", "You can also save PostgreSQL, SQL Server, Oracle and MongoDB connections.") }}</li>
+            <li>{{ t("数据库工作区支持 MySQL、MariaDB、SQLite、PostgreSQL、SQL Server、Oracle 和 MongoDB（编辑、取消查询和导出能力因数据库驱动而异）。", "The database workspace supports MySQL, MariaDB, SQLite, PostgreSQL, SQL Server, Oracle and MongoDB (editing, cancel and export vary by driver).") }}</li>
             <li>{{ t("支持填写主机、端口、账号、默认库；SQLite 选择本地文件或新建库文件。", "Enter a host, port, username and default database. For SQLite, open or create a local file.") }}</li>
             <li>{{ t("也可用 URI，例如", "You can also paste a URI such as ") }} <code>mysql://root:pass@127.0.0.1:3306/db</code> {{ t("或", " or ") }} <code>redis://:pass@127.0.0.1:6379/0</code>。</li>
+            <li>{{ t("连接列表支持自定义分组、置顶、环境色标签；任何界面按 Ctrl+K 可快速搜索并打开连接。", "Connections support custom groups, pinning and color tags. Press Ctrl+K anywhere to jump to a connection.") }}</li>
           </ul>
-          <h3>{{ t("服务器", "Servers") }}</h3>
+          <h3>{{ t("服务器与设备通道", "Servers & device channels") }}</h3>
           <ul>
-            <li>{{ t("SSH：终端 + 远程文件。", "SSH opens a terminal and remote file browser.") }}</li>
-            <li>{{ t("SSH 隧道：把远端端口映射到本机，给数据库等服务走隧道。", "Use SSH tunnels to forward remote ports to local services.") }}</li>
-            <li>{{ t("RDP / Telnet / 串口：保存后按类型打开。", "Save and open RDP, Telnet or serial sessions.") }}</li>
+            <li>{{ t("SSH：终端 + 远程文件；SSH 隧道：把远端端口映射到本机。", "SSH terminal + files and SSH port forwarding tunnels.") }}</li>
+            <li>{{ t("MQTT：支持 mqtt://（TCP）与 ws/wss://（WebSocket）Broker 连接。", "MQTT: connect to mqtt:// (TCP) and ws/wss:// (WebSocket) brokers.") }}</li>
+            <li>{{ t("通信调试：串口、TCP Client、TCP Server、UDP，以及 Modbus RTU / TCP 协议。", "Comm: serial, TCP Client, TCP Server, UDP, Modbus RTU and Modbus TCP.") }}</li>
+            <li>{{ t("RDP / Telnet：保存连接后按类型打开。", "Save and open RDP and Telnet sessions by type.") }}</li>
           </ul>
-          <p>{{ t("未登录时连接只存在本机。登录后可主动上传、拉取或双向同步，不会在你未操作时把密码发到云端。", "Guest connections stay local. After signing in, you can sync connections with your account.") }}</p>
+          <p>{{ t("未登录时连接只存在本机。登录后可主动上传、拉取或双向同步，密码在客户端加密后同步。", "Guest connections stay local. Signed-in sync encrypts credentials on the client before uploading.") }}</p>
+        </article>
+
+        <article id="comm" class="card">
+          <h2>{{ t("通信调试与 Modbus", "Serial, Network & Modbus debugging") }}</h2>
+          <p>{{ t("在顶部「调试」菜单进入通信工作台，可新建串口、TCP Client、TCP Server 或 UDP 会话。", "Open the Comm workspace from the top Debug menu to create serial, TCP client/server or UDP sessions.") }}</p>
+          <ul>
+            <li>{{ t("协议选择：raw（原始透传）、Modbus RTU（自动补 CRC16）、Modbus TCP（自动封装 MBAP）。", "Protocols: raw, Modbus RTU (auto CRC16) and Modbus TCP (auto MBAP header).") }}</li>
+            <li>{{ t("视图切换：HEX / HEX+ASCII / UTF-8 / GBK 文本视图；右下「解析与组包」提供寄存器值网格与 40001/30001 地址前缀。", "Hex, HEX+ASCII, UTF-8/GBK views plus live register value grid and 40001/30001 addressing.") }}</li>
+            <li>{{ t("指令库支持保存常用报文与模拟 Modbus 异常帧；通信配置和指令库支持通过同步口令云同步。", "Save common commands and simulated Modbus exception frames; sync settings with a passphrase.") }}</li>
+            <li>{{ t("请求应答自动配对统计真实 RTT 与超时；支持录制回放并导出/导入 JSONL 报文文件，便于复现现场故障。", "Automatic request/response RTT pairing, plus JSONL recording export/import for offline replay.") }}</li>
+          </ul>
+        </article>
+
+        <article id="mqtt" class="card">
+          <h2>{{ t("MQTT 工作台与 AI", "MQTT workspace & AI") }}</h2>
+          <p>{{ t("支持多 Broker 标签页同时在线、主题树浏览、通配符订阅、QoS 与 Retain 标志展示。", "Multiple broker tabs, topic tree browsing, wildcard subscriptions and QoS/retain flags.") }}</p>
+          <ul>
+            <li>{{ t("单条消息「AI 解读」：自动采样最近 30 条消息（截断超长负载且不包含密码）作为上下文并自动发送给模型。", "Per-message AI insights: samples up to 30 recent messages (truncated, without passwords) and sends for analysis.") }}</li>
+            <li>{{ t("AI 生成的发布内容只「填入发布框」，必须由你手动点击发送，AI 绝不自动发布。", "AI-generated payloads only fill the publish box — you press Send manually.") }}</li>
+            <li>{{ t("AI 推荐的订阅过滤器以订阅建议块呈现，弹窗确认后调用订阅接口添加，重复订阅自动跳过。", "Suggested topic filters are added only after confirmation; duplicate subscriptions are skipped.") }}</li>
+          </ul>
         </article>
 
         <article id="database" class="card">
@@ -119,9 +144,15 @@ import { t } from '../locale'
           </ul>
         </article>
 
+        <article id="opensource" class="card">
+          <h2>{{ t("开源与许可证", "Open source & license") }}</h2>
+          <p>{{ t("本分支基于程序员 Mars 及贡献者的开源 Xboard（github.com/mars-factory/Xboard）二次开发，由 seazt 独立维护，并非上游官方发行版。", "Derived from open-source Xboard (github.com/mars-factory/Xboard), independently maintained by seazt.") }}</p>
+          <p>{{ t("项目采用 MIT + NO CLAUDE 许可证（MITNC-1.0），不是标准 MIT；再分发或修改发布时必须保留 LICENSE 与版权声明，并继续遵守 NO CLAUDE 条款。", "Licensed under MIT + NO CLAUDE (LicenseRef-MITNC-1.0), not standard MIT. Preserve LICENSE and copyright notices in redistributions.") }}</p>
+        </article>
+
         <article id="feedback" class="card">
           <h2>{{ t("问题反馈", "Feedback") }}</h2>
-          <p>{{ t("遇到问题或有功能建议？请告诉我们你的系统、客户端版本和复现步骤。", "Include your operating system, app version and steps to reproduce the issue.") }}</p>
+          <p>{{ t("遇到问题或有功能建议？请告诉我们你的系统、客户端版本和复现步骤（本分支请附上版本号，如 v1.3.4，便于与上游区分）。", "Include your OS, fork version (e.g. v1.3.4) and steps to reproduce.") }}</p>
           <router-link to="/feedback">{{ t('提交反馈','Send feedback') }} →</router-link>
         </article>
       </div>

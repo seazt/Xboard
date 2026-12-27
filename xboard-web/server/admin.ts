@@ -233,6 +233,7 @@ function mapRelease(row: mysql.RowDataPacket) {
     url: `/api/releases/file/${row.id}`,
     sizeBytes: Number(row.size_bytes || 0),
     sizeLabel: formatSize(Number(row.size_bytes || 0)),
+    sha256: String(row.sha256 || '').trim(),
     notes: String(row.notes || ''),
     forceUpdate: Number(row.force_update) === 1,
     status: asStatus(row.status),

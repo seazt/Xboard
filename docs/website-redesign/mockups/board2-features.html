@@ -1,0 +1,140 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+:root{--green:#10b981;--green-d:#059669;--mint:#34d399;--ink:#0d1914;--text:#122019;--muted:#5b6b62;--line:#dfe8e3;--bg:#f5f8f6;--amber:#f59e0b}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{font-family:"Microsoft YaHei","PingFang SC","Segoe UI",sans-serif;color:var(--text);-webkit-font-smoothing:antialiased}
+body{overflow:hidden}
+.mono{font-family:Consolas,"Cascadia Mono",monospace}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;border-radius:10px;font-weight:700;font-size:14px;padding:0 20px;height:46px}
+.btn-green{background:#10b981;color:#052115;box-shadow:0 8px 26px rgba(16,185,129,.24)}
+a{text-decoration:none;color:inherit}
+.wrap{width:1280px;margin:0 auto}
+.badge-new{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#fef3c7;color:#b45309;font-size:11px;font-weight:800;letter-spacing:.03em}
+.badge-enhance{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:6px;background:#e0f2fe;color:#0369a1;font-size:11px;font-weight:800}
+.tag{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.win{border:1px solid rgba(255,255,255,.12);border-radius:14px;overflow:hidden;background:#fff;color:var(--text);box-shadow:0 30px 80px rgba(0,0,0,.42),0 0 0 1px rgba(16,185,129,.15)}
+.win-bar{height:38px;background:#f8faf9;border-bottom:1px solid #e7eeea;display:flex;align-items:center;gap:8px;padding:0 13px;font-size:11px;color:#4f6057}
+.dot{width:9px;height:9px;border-radius:50%;display:inline-block}
+.win-nav{height:40px;border-bottom:1px solid #edf2ef;display:flex;align-items:center;padding:0 14px;gap:20px;font-size:11px;color:#596b61;background:#fff}
+.win-nav .active{color:#059669;font-weight:800;position:relative}
+.win-nav .active:after{content:"";position:absolute;left:0;right:0;bottom:-13px;height:2px;background:#10b981}
+
+body{width:1440px;height:1385px;background:#f5f8f6;color:var(--text)}
+.board{padding:58px 0 48px}
+.kicker{font-size:13px;font-weight:800;color:#059669;letter-spacing:.12em;text-transform:uppercase}
+h2{font-size:36px;line-height:1.3;letter-spacing:-.8px;margin-top:10px;font-weight:900;color:#0e1c15}
+.sub{color:#5f7066;font-size:16px;line-height:1.7;margin-top:12px}
+.inherit{display:grid;grid-template-columns:1fr 1.22fr;gap:22px;margin-top:32px}
+.card{background:#fff;border:1px solid #e1eae5;border-radius:20px;padding:26px 28px;box-shadow:0 8px 26px rgba(20,45,32,.03)}
+.li-row{display:flex;align-items:flex-start;gap:10px;font-size:14px;color:#3c4d44;line-height:1.6;margin-top:11px}
+.feature-band{margin-top:26px;border-radius:24px;background:#0d1d15;color:#f2faf6;padding:36px 38px;display:grid;grid-template-columns:395px 1fr;gap:34px;align-items:center;position:relative;overflow:hidden}
+.feature-band:before{content:"";position:absolute;width:520px;height:520px;right:-160px;top:-220px;background:radial-gradient(circle,rgba(16,185,129,.2),transparent 70%)}
+.bento{display:grid;grid-template-columns:1.18fr 1fr;gap:22px;margin-top:22px}
+.thumb{border:1px solid #e4ece8;border-radius:11px;overflow:hidden;background:#fff;margin-top:18px}
+.thumb img{width:100%;display:block;object-fit:cover}
+.mini-btn{border:1px solid #dfe8e3;border-radius:6px;padding:5px 10px;font-size:11px;color:#334155;background:#fff;font-weight:600}
+</style></head><body><div class="board"><div class="wrap">
+  <div style="text-align:center">
+    <div class="kicker">WHAT'S NEW &amp; WHAT'S INSIDE</div>
+    <h2>保留上游成熟底座，把物联与现场调试做深</h2>
+    <p class="sub" style="max-width:760px;margin-left:auto;margin-right:auto">从串口仪表、MQTT 消息到数据库和 Linux 服务器，常用开发调试工具不再来回切换。</p>
+  </div>
+  <div class="inherit">
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between"><b style="font-size:18px">继承自上游 Xboard</b><span class="tag" style="background:#f1f5f3;color:#475569">上游贡献 · 致谢 Mars</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin-top:12px">
+        <div class="li-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg> <div><b>数据库与 Redis</b><br><span style="color:#6b7c72;font-size:13px">多引擎查询、编辑与导出</span></div></div>
+        <div class="li-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M4 17l6-5-6-5M12 19h8"/></svg> <div><b>SSH / SFTP 终端</b><br><span style="color:#6b7c72;font-size:13px">远程会话、文件与隧道</span></div></div>
+        <div class="li-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/></svg> <div><b>API 测试与抓包</b><br><span style="color:#6b7c72;font-size:13px">cURL 导入与请求复现</span></div></div>
+        <div class="li-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg> <div><b>本地软件服务</b><br><span style="color:#6b7c72;font-size:13px">多版本运行环境一键安装</span></div></div>
+      </div>
+    </div>
+    <div class="card" style="border:1.5px solid #6ee7b7;background:linear-gradient(135deg,#f0fdf6,#ffffff 70%)">
+      <div style="display:flex;align-items:center;justify-content:space-between"><b style="font-size:18px;color:#065f46">本分支新增与重点增强</b><span class="tag" style="background:#d1fae5;color:#047857">seazt 维护 · 持续迭代</span></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 20px;margin-top:12px">
+        <div class="li-row"><span class="badge-new">NEW</span><div><b>串口 / TCP / UDP 通信调试</b><br><span style="color:#6b7c72;font-size:13px">Modbus RTU / TCP 解析组包</span></div></div>
+        <div class="li-row"><span class="badge-new">NEW</span><div><b>MQTT 调试 + AI</b><br><span style="color:#6b7c72;font-size:13px">报文解读、订阅建议确认添加</span></div></div>
+        <div class="li-row"><span class="badge-enhance">增强</span><div><b>连接管理与快切</b><br><span style="color:#6b7c72;font-size:13px">分组、置顶、环境色、Ctrl+K</span></div></div>
+        <div class="li-row"><span class="badge-enhance">增强</span><div><b>远程运维与 Node 部署</b><br><span style="color:#6b7c72;font-size:13px">防火墙、启停控制、实时日志</span></div></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="feature-band">
+    <div style="position:relative">
+      <span class="tag" style="background:rgba(52,211,153,.14);color:#6ee7b7;border:1px solid rgba(52,211,153,.28)">重点增强 · MQTT 工作台</span>
+      <h2 style="color:#f5fbf8;font-size:31px;margin-top:16px">MQTT 调试，<br>也能有懂现场的 AI 副驾</h2>
+      <p style="color:#adc2b6;font-size:14.5px;line-height:1.75;margin-top:14px">支持 TCP / WebSocket Broker、主题树与通配符订阅；结合最近报文一键解读字段、推荐主题过滤器。</p>
+      <div style="margin-top:20px;display:grid;gap:10px;font-size:13.5px;color:#dcebe3">
+        <div style="display:flex;gap:8px;align-items:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 6L9 17l-5-5"/></svg> 单条消息「AI 解读」直接带入上下文</div>
+        <div style="display:flex;gap:8px;align-items:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 6L9 17l-5-5"/></svg> 订阅建议确认后再执行，重复订阅自动跳过</div>
+        <div style="display:flex;gap:8px;align-items:center"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M20 6L9 17l-5-5"/></svg> 发布内容仅填入发布框，绝不自动发布</div>
+      </div>
+    </div>
+    <div style="position:relative">
+<div style="border-radius:14px;border:1px solid #dce8e2;background:#fff;overflow:hidden;box-shadow:0 16px 42px rgba(15,40,28,.08);font-size:11.5px">
+  <div style="height:36px;background:#f8fbf9;border-bottom:1px solid #e7efeb;display:flex;align-items:center;gap:7px;padding:0 12px;color:#52635a">
+    <span class="dot" style="background:#fb7185"></span><span class="dot" style="background:#fbbf24"></span><span class="dot" style="background:#34d399"></span>
+    <b style="margin-left:6px;color:#1f2d26">MQTT 调试</b><span style="margin-left:8px;color:#059669;font-weight:700">● 已连接 broker.local:1883</span>
+    <span style="margin-left:auto;color:#8a9890">订阅 3 · 最近 30 条上下文</span>
+  </div>
+  <div style="display:grid;grid-template-columns:168px 1fr 198px;height:318px">
+    <div style="background:#fafcfb;border-right:1px solid #edf2ef;padding:10px 9px">
+      <div style="color:#7b8a81;font-size:10px;font-weight:700;margin-bottom:8px">订阅主题树</div>
+      <div style="color:#334155;line-height:2.05">
+        <div>▼ <b style="color:#059669">factory</b></div>
+        <div style="padding-left:12px">▼ workshop/01</div>
+        <div style="padding-left:22px;background:#e8f8ef;color:#065f46;border-radius:5px;font-weight:700">temp</div>
+        <div style="padding-left:22px;color:#475569">pressure</div>
+        <div style="padding-left:12px;color:#475569">alarm/+</div>
+      </div>
+      <div style="margin-top:12px;padding:7px;background:#ecfdf5;border:1px solid #bbf7d0;border-radius:7px;color:#047857;font-size:10.5px"># 通配符已订阅</div>
+    </div>
+    <div style="padding:10px 12px;display:flex;flex-direction:column">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><b>factory/workshop/01/temp</b><span style="color:#059669;font-size:10px">14:32:08 · QoS 1</span></div>
+      <div class="mono" style="background:#0f1f18;color:#d1fae5;border-radius:9px;padding:11px;font-size:11px;line-height:1.75;flex:1;white-space:pre">{
+  "device": "TH-01",
+  "temp": 25.6,
+  "humi": 48.2,
+  "ts": 1798258328
+}</div>
+      <div style="margin-top:9px;border:1px dashed #cbd5e1;border-radius:8px;padding:8px;color:#64748b;font-size:10.5px">发布负载：AI 生成后仅填入此处，手动点击发送</div>
+    </div>
+    <div style="background:#fbfdfc;border-left:1px solid #edf2ef;padding:10px">
+      <div style="display:flex;align-items:center;gap:5px;font-weight:800;color:#065f46;margin-bottom:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#10b981" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6z"/></svg> AI 助手 · MQTT</div>
+      <div style="background:#eef7f2;border-radius:9px;padding:8px;color:#334155;line-height:1.55;font-size:10.5px">推荐订阅过滤器（确认后添加）：</div>
+      <div class="mono" style="background:#f1f5f3;border-radius:7px;padding:7px;margin:7px 0;color:#0f172a;font-size:10.5px">factory/+/temp<br>factory/+/alarm</div>
+      <div style="background:#10b981;color:#fff;text-align:center;border-radius:7px;padding:6px;font-weight:700;font-size:10.5px">确认并添加订阅</div>
+      <div style="color:#8a9890;font-size:10px;margin-top:8px;line-height:1.5">重复订阅自动跳过<br>不含密码等敏感信息</div>
+    </div>
+  </div>
+</div></div>
+  </div>
+
+  <div class="bento">
+    <div class="card" style="padding:24px">
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <div><b style="font-size:20px">数据库与 Redis 工作台</b><p style="color:#687a70;font-size:13px;margin-top:6px">SQL 自动补全、表数据编辑、结构管理与结果导出</p></div>
+        <span class="tag" style="background:#f1f5f9;color:#475569">上游成熟能力</span>
+      </div>
+      <div class="thumb"><img src="../assets/mysql-orders.png" style="height:292px;object-fit:cover;object-position:top left" alt="数据库"></div>
+    </div>
+    <div style="display:grid;gap:22px;grid-template-rows:1fr 1fr">
+      <div class="card" style="padding:22px 24px">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">远程部署与运维增强</b><span class="badge-enhance">增强</span></div>
+        <div style="margin-top:14px;border:1px solid #e6eee9;border-radius:11px;overflow:hidden;font-size:11.5px">
+          <div style="display:grid;grid-template-columns:1.4fr 1fr 1fr;background:#f8faf9;padding:8px 12px;color:#64748b;font-weight:700;border-bottom:1px solid #edf2ef"><span>项目</span><span>状态</span><span>操作</span></div>
+          <div style="display:grid;grid-template-columns:1.4fr 1fr 1fr;padding:10px 12px;align-items:center"><b>xboard-web</b><span style="color:#059669;font-weight:700">● 运行中 · :8080</span><span style="display:flex;gap:6px"><i class="mini-btn" style="font-style:normal;padding:3px 8px">停止</i><i class="mini-btn" style="font-style:normal;padding:3px 8px">日志</i></span></div>
+        </div>
+        <p style="color:#64748b;font-size:12px;margin-top:10px">Node 安装进度实时可见，进程启停与日志同面板完成；另有防火墙规则面板。</p>
+      </div>
+      <div class="card" style="padding:22px 24px">
+        <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:18px">连接太多？Ctrl + K 一秒直达</b><span class="badge-enhance">增强</span></div>
+        <div style="margin-top:13px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:11px 14px;box-shadow:0 8px 20px rgba(15,23,42,.05)">
+          <div class="mono" style="font-size:12.5px;color:#1e293b;border-bottom:1px solid #e2e8f0;padding-bottom:8px;display:flex;align-items:center;gap:8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex:none"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg> prod <span style="margin-left:auto;color:#94a3b8;font-size:11px">ESC 关闭</span></div>
+          <div style="font-size:12px;padding:8px 6px 4px;display:flex;justify-content:space-between;color:#1e293b;font-weight:700"><span><span style="color:#f59e0b">★</span> 生产 MySQL 主库 <i style="font-style:normal;font-weight:500;color:#ef4444;background:#fef2f2;padding:1px 5px;border-radius:4px;font-size:10px;margin-left:4px">生产</i></span><kbd style="font-family:Consolas;font-size:10px;background:#e2e8f0;padding:2px 6px;border-radius:4px;color:#475569">Enter ↵</kbd></div>
+          <div style="font-size:12px;padding:6px;color:#475569">工控网关 · MQTT <span style="color:#94a3b8">· 分组：现场设备</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div></div></body></html>

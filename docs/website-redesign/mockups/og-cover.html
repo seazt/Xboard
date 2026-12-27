@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1200px; height: 630px; overflow: hidden; background: #0b1611; font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; }
+.card { position: relative; width: 1200px; height: 630px; padding: 56px 64px; background:
+  radial-gradient(700px 480px at 88% 15%, rgba(16,185,129,.2), transparent 65%),
+  radial-gradient(500px 360px at 5% 90%, rgba(16,185,129,.1), transparent 60%),
+  #0b1611; display: flex; align-items: center; gap: 50px; overflow: hidden; }
+.card::before { content: ''; position: absolute; inset: 0; background-image: linear-gradient(rgba(52,211,153,.04) 1px, transparent 1px), linear-gradient(90deg, rgba(52,211,153,.04) 1px, transparent 1px); background-size: 36px 36px; mask-image: linear-gradient(90deg, #000, transparent); }
+.left { position: relative; z-index: 2; width: 640px; flex-shrink: 0; }
+.brand-row { display: flex; align-items: center; gap: 12px; color: #f3fbf6; font-weight: 800; font-size: 28px; letter-spacing: -0.5px; }
+.logo { width: 40px; height: 40px; border-radius: 11px; background: #10b981; display: grid; place-items: center; color: #052015; font-size: 24px; font-weight: 900; }
+.badge { font-size: 13px; font-weight: 700; color: #6ee7b7; background: rgba(16,185,129,.14); border: 1px solid rgba(16,185,129,.32); padding: 3px 9px; border-radius: 999px; letter-spacing: 0; }
+.origin { display: inline-block; margin-top: 24px; color: #6ee7b7; font-size: 15px; font-weight: 600; background: rgba(16,185,129,.09); padding: 5px 12px; border-radius: 999px; }
+h1 { margin-top: 16px; color: #f3fbf6; font-size: 52px; line-height: 1.2; letter-spacing: -1.5px; font-weight: 900; }
+h1 em { font-style: normal; color: #34d399; }
+.sub { margin-top: 18px; color: #a7c5b4; font-size: 20px; font-weight: 600; letter-spacing: 0.5px; }
+.pills { display: flex; gap: 10px; margin-top: 26px; }
+.pills span { font-size: 13px; color: #cfe8da; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); padding: 5px 12px; border-radius: 8px; }
+.url { margin-top: 30px; font-size: 14px; color: #6f8f7e; font-family: Consolas, monospace; }
+.right { position: relative; z-index: 2; flex: 1; min-width: 0; }
+.term { background: #0e1e16; border: 1px solid #264a36; border-radius: 18px; padding: 20px; box-shadow: 0 30px 70px rgba(0,0,0,.45); transform: rotate(1.5deg); }
+.t-top { display: flex; justify-content: space-between; color: #9ab3a5; font-size: 13px; padding-bottom: 14px; border-bottom: 1px solid #1d3729; margin-bottom: 14px; }
+.t-top b { color: #6ee7b7; font-weight: 700; }
+.row { display: flex; align-items: center; gap: 12px; font-family: Consolas, monospace; font-size: 13px; background: #13261b; border: 1px solid #1e3b2b; border-radius: 8px; padding: 11px 12px; margin-bottom: 8px; color: #dcefe4; }
+.tx { color: #fbbf24; font-weight: 700; } .rx { color: #34d399; font-weight: 700; } .ok { margin-left: auto; color: #34d399; }
+.vals { display: flex; gap: 10px; margin-top: 12px; }
+.val { flex: 1; background: #13291d; border: 1px solid #1f4b33; border-radius: 10px; padding: 10px 12px; }
+.val span { display: block; font-size: 11px; color: #7fa591; }
+.val b { font-size: 20px; color: #6ee7b7; }
+.ai { margin-top: 14px; background: #122e20; border: 1px solid #265f40; border-radius: 11px; padding: 12px 14px; }
+.ai b { color: #6ee7b7; font-size: 12.5px; }
+.ai p { margin-top: 5px; color: #cbe6d7; font-size: 12px; line-height: 1.55; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="left">
+    <div class="brand-row"><span class="logo">⚡</span>Xboard <span class="badge">增强分支</span></div>
+    <div class="origin">基于程序员 Mars 开源 Xboard 持续演进</div>
+    <h1>从<em>设备报文</em>到云端<br />一个窗口调通全链路</h1>
+    <div class="sub">串口 / Modbus · MQTT + AI · 数据库 · 远程运维</div>
+    <div class="pills"><span>Windows 10 / 11</span><span>本地优先存储</span><span>BYOK 自带 Key</span></div>
+    <div class="url">xboard.luckynet.site · github.com/seazt/Xboard</div>
+  </div>
+  <div class="right">
+    <div class="term">
+      <div class="t-top"><span>COM5 · 115200 8N1 · Modbus RTU</span><b>● 已连接</b></div>
+      <div class="row"><span class="tx">TX</span><span>01 03 00 00 00 02 C4 0B</span><span class="ok">CRC OK</span></div>
+      <div class="row"><span class="rx">RX</span><span>01 03 04 01 08 02 46 5A 1B</span><span class="ok">RTT 24 ms</span></div>
+      <div class="vals">
+        <div class="val"><span>40001 温度</span><b>26.4 ℃</b></div>
+        <div class="val"><span>40002 湿度</span><b>58.2 %</b></div>
+      </div>
+      <div class="ai"><b>⚡ AI 报文解读 · 订阅建议需确认后执行</b><p>1 号电表上报正常。AI 只填入发布框，绝不替你自动发布。</p></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

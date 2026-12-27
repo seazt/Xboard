@@ -1,22 +1,26 @@
-# Xboard
+# Xboard 增强分支
 
-**面向 Windows 与 macOS 的桌面工作台，集数据库开发、服务器运维与 API 调试于一体。**
+> **仓库说明**：本仓库基于**程序员 Mars** 及贡献者的开源项目 [mars-factory/Xboard](https://github.com/mars-factory/Xboard) **二次开发**，由 **seazt** 独立维护，**并非原作者官方发行版**。数据库、SSH、API 等核心能力来自上游开源底座；本分支重点新增串口/网口 Modbus 通信调试、MQTT 工作台与 AI 报文解读，并强化连接管理与远程 Node 部署运维。
+>
+> 许可证为 **MITNC-1.0（MIT + NO CLAUDE）**，不是标准 MIT；修改、分发或再发布时请保留 `LICENSE` 与版权声明，并继续遵守相同的 NO CLAUDE 排除条款。
 
-[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![License: MIT + NO CLAUDE](https://img.shields.io/badge/NO%20CLAUDE-excluded-red.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.1-informational.svg)](https://xboard.com.cn/changelog) [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)](https://xboard.com.cn/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
+**集串口 / Modbus 调试、MQTT 与 AI 解读、数据库开发、服务器运维与 API 测试于一体的 Windows 桌面工作台。**
+
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.4-informational.svg)](https://xboard.luckynet.site/releases) [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](https://xboard.luckynet.site/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
 
 [English](./README.md) | **简体中文**
 
-当前版本：`1.3.1`
+当前版本：`1.3.4`（与上游官方站 `xboard.com.cn` 的 2.x 版本线独立演进）
 
-[官网](https://xboard.com.cn/) · [项目预览](#项目预览) · [下载 Xboard](https://xboard.com.cn/#download) · [用户文档](https://xboard.com.cn/docs) · [更新日志](https://xboard.com.cn/changelog) · [从源码构建](#从源码构建) · [许可证](#许可证)
+[本分支发布站](https://xboard.luckynet.site/) · [本分支源码](https://github.com/seazt/Xboard) · [下载](https://xboard.luckynet.site/#download) · [用户文档](https://xboard.luckynet.site/docs) · [历史版本](https://xboard.luckynet.site/releases) · [上游开源项目](https://github.com/mars-factory/Xboard) · [从源码构建](#从源码构建) · [许可证](#许可证)
 
-### 特别赞助商
+### 上游项目赞助商（沿用自上游 README，非本分支赞助关系）
 
 | [![火星云服务器](./docs/images/sponsors/mars-cloud-preview.jpg)](https://mars-cloud.cn/)<br>[火星云服务器](https://mars-cloud.cn/) | [![码到成功](./docs/images/sponsors/sms-preview.jpg)](https://sms.mars-coder.cn/)<br>[码到成功](https://sms.mars-coder.cn/) | [![AI 小铺](./docs/images/sponsors/ai-shop-preview.jpg)](https://aishopx.cn)<br>[AI 小铺](https://aishopx.cn) |
 | :---: | :---: | :---: |
 | 云服务器与应用部署 | 手机验证码与邮箱服务 | Codex、GPT、Cursor 等 AI 工具 |
 
-感谢以上赞助商及[其他合作伙伴](#合作伙伴与友情链接)对 Xboard 的支持。
+以上赞助商信息保留自上游项目说明，用于支持上游 Xboard 项目，与本增强分支无商业关联。
 
 ---
 

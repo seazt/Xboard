@@ -1,22 +1,26 @@
-# Xboard
+# Xboard Enhanced Fork
 
-**A desktop workspace for database development, server operations, and API testing on Windows and macOS.**
+> **About this repository**: This is an **independent enhanced fork** of [mars-factory/Xboard](https://github.com/mars-factory/Xboard), originally created by developer **Mars (程序员 Mars)** and its contributors, maintained by **seazt**. It is **not an official upstream release**. Core capabilities (database, SSH, API testing) come from upstream; this fork adds serial/TCP/UDP & Modbus debugging, an MQTT workspace with AI insights, and enhanced connection management and remote Node deployment.
+>
+> **本仓库说明**：本仓库是基于程序员 Mars 开源 [Xboard](https://github.com/mars-factory/Xboard) **二次开发的独立增强分支**（由 seazt 维护，非原作者官方发行版）。许可证为 **MITNC-1.0（MIT + NO CLAUDE）**，衍生分发须保留 LICENSE 与版权声明并继续遵守相同条款。
 
-[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![License: MIT + NO CLAUDE](https://img.shields.io/badge/NO%20CLAUDE-excluded-red.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.1-informational.svg)](https://xboard.com.cn/changelog) [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS-lightgrey.svg)](https://xboard.com.cn/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
+**A desktop workspace for serial/Modbus & MQTT debugging, database development, server operations, and API testing on Windows.**
+
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.4-informational.svg)](https://xboard.luckynet.site/releases) [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](https://xboard.luckynet.site/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
 
 **English** | [简体中文](./README.zh-CN.md)
 
-Current version: `1.3.1`
+Current version: `1.3.4` (upstream official site is `xboard.com.cn` with a separate 2.x version line)
 
-[Website](https://xboard.com.cn/) · [Preview](#preview) · [Download Xboard](https://xboard.com.cn/#download) · [User guide](https://xboard.com.cn/docs) · [Release history](https://xboard.com.cn/changelog) · [Build from source](#build-from-source) · [License](#license)
+[Release Site](https://xboard.luckynet.site/) · [This Fork Repo](https://github.com/seazt/Xboard) · [Download](https://xboard.luckynet.site/#download) · [User guide](https://xboard.luckynet.site/docs) · [Release history](https://xboard.luckynet.site/releases) · [Upstream Project](https://github.com/mars-factory/Xboard) · [Build from source](#build-from-source) · [License](#license)
 
-### Featured sponsors
+### Upstream project sponsors (from original Xboard README)
 
 | [![Mars Cloud](./docs/images/sponsors/mars-cloud-preview.jpg)](https://mars-cloud.cn/)<br>[Mars Cloud](https://mars-cloud.cn/) | [![MaDao Chenggong](./docs/images/sponsors/sms-preview.jpg)](https://sms.mars-coder.cn/)<br>[MaDao Chenggong](https://sms.mars-coder.cn/) | [![AI Shop](./docs/images/sponsors/ai-shop-preview.jpg)](https://aishopx.cn)<br>[AI Shop](https://aishopx.cn) |
 | :---: | :---: | :---: |
 | Cloud servers and application deployment | SMS and email verification services | AI tools such as Codex, GPT, and Cursor |
 
-We thank these sponsors and our [other partners](#partners-and-links) for supporting Xboard.
+The sponsors below are carried over from the upstream README and support the upstream Xboard project.
 
 ---
 

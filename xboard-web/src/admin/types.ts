@@ -90,6 +90,7 @@ export interface AdminRelease {
   url: string
   sizeBytes: number
   sizeLabel: string
+  sha256?: string
   notes: string
   forceUpdate: boolean
   status: 'active' | 'disabled'
