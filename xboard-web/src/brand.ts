@@ -14,7 +14,7 @@ export const BRAND = {
   upstreamGithub: 'https://github.com/mars-factory/Xboard',
   upstreamSite: 'https://xboard.com.cn',
   licenseName: 'MITNC-1.0',
-  fallbackVersion: '1.3.4',
+  fallbackVersion: '1.3.5',
   // 只有在你的域名已完成 ICP 备案时才填入自己的备案号（切勿沿用上游备案号），留空则不展示。
   beian: '',
 } as const

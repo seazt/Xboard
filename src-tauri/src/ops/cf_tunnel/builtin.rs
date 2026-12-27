@@ -1,4 +1,3 @@
-use super::cloudflare::CloudflareCredentials;
 use crate::account::request_json;
 use parking_lot::Mutex;
 use reqwest::Method;
@@ -13,14 +12,6 @@ pub struct DomainOption {
     pub name: String,
     pub domain: String,
     pub is_default: bool,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-struct RemoteCreds {
-    domain: String,
-    zone_id: String,
-    account_id: Option<String>,
-    api_token: String,
 }
 
 struct DomainCache {
@@ -51,20 +42,4 @@ pub async fn list_domain_options() -> Result<Vec<DomainOption>, String> {
         items: items.clone(),
     });
     Ok(items)
-}
-
-pub async fn load_credentials(id: Option<u64>) -> Result<CloudflareCredentials, String> {
-    let path = match id {
-        Some(v) => format!("/api/cloud/tunnel/credentials?id={v}"),
-        None => "/api/cloud/tunnel/credentials".to_string(),
-    };
-    let creds: RemoteCreds = request_json(Method::GET, &path, None, None)
-        .await
-        .map_err(|_| "穿透服务暂不可用，请稍后重试".to_string())?;
-    Ok(CloudflareCredentials {
-        api_token: creds.api_token,
-        zone_id: creds.zone_id,
-        domain: creds.domain,
-        account_id: creds.account_id,
-    })
 }

@@ -88,6 +88,23 @@ pub(super) fn url_encode(input: &str) -> String {
     out
 }
 
+/// 本机匿名设备标识：未登录时用于归属并限制免费穿透额度（每台设备 1 条），首次使用时自动生成并存入本机保险库。
+pub(crate) fn device_key() -> String {
+    if let Ok(Some(existing)) = crate::crypto::vault_get("device_key".to_string()) {
+        let trimmed = existing.trim().to_lowercase();
+        if trimmed.len() >= 32 && trimmed.chars().all(|c| c.is_ascii_hexdigit()) {
+            return trimmed;
+        }
+    }
+    let fresh = format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    );
+    let _ = crate::crypto::vault_set("device_key".to_string(), fresh.clone());
+    fresh
+}
+
 fn extract_error_message(status: reqwest::StatusCode, raw: &str) -> String {
     if let Ok(val) = serde_json::from_str::<Value>(raw) {
         if let Some(msg) = val.get("message").and_then(|v| v.as_str()) {
@@ -109,6 +126,7 @@ pub async fn request_json<T: DeserializeOwned>(
     let bases = api_bases();
     let device_name_header = url_encode(&current_device_name());
     let platform = current_platform();
+    let device_key_header = device_key();
     let mut last_err = String::from("无法连接云端服务");
 
     for base in bases {
@@ -116,7 +134,8 @@ pub async fn request_json<T: DeserializeOwned>(
         let mut req = HTTP_CLIENT
             .request(method.clone(), &url)
             .header("X-Device-Name", &device_name_header)
-            .header("X-Device-Platform", platform);
+            .header("X-Device-Platform", platform)
+            .header("X-Xb-Device-Key", &device_key_header);
         if let Some(tok) = token {
             let trimmed = tok.trim();
             if !trimmed.is_empty() {

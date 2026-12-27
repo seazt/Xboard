@@ -6,11 +6,11 @@
 
 **A desktop workspace for serial/Modbus & MQTT debugging, database development, server operations, and API testing on Windows.**
 
-[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.4-informational.svg)](https://xboard.luckynet.site/releases) [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](https://xboard.luckynet.site/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.5-informational.svg)](https://xboard.luckynet.site/releases) [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](https://xboard.luckynet.site/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
 
 **English** | [简体中文](./README.zh-CN.md)
 
-Current version: `1.3.4` (upstream official site is `xboard.com.cn` with a separate 2.x version line)
+Current version: `1.3.5` (upstream official site is `xboard.com.cn` with a separate 2.x version line)
 
 [Release Site](https://xboard.luckynet.site/) · [This Fork Repo](https://github.com/seazt/Xboard) · [Download](https://xboard.luckynet.site/#download) · [User guide](https://xboard.luckynet.site/docs) · [Release history](https://xboard.luckynet.site/releases) · [Upstream Project](https://github.com/mars-factory/Xboard) · [Build from source](#build-from-source) · [License](#license)
 

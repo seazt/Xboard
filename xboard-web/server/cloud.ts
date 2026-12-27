@@ -45,7 +45,7 @@ function send(res: CloudRes, status: number, data: unknown, req?: CloudReq) {
     res.setHeader('Vary', 'Origin')
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Xb-Device-Key')
   res.end(JSON.stringify(data))
 }
 
@@ -192,6 +192,29 @@ export async function ensureCloudSchema(pool: mysql.Pool) {
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`)
   await pool.query(`ALTER TABLE xb_notes ADD COLUMN kind VARCHAR(24) NOT NULL DEFAULT 'markdown'`).catch(() => undefined)
   await pool.query(`ALTER TABLE xb_notes ADD COLUMN parent_id VARCHAR(64) NOT NULL DEFAULT ''`).catch(() => undefined)
+  await pool.query(`CREATE TABLE IF NOT EXISTS xb_public_tunnels (
+    id VARCHAR(36) PRIMARY KEY,
+    user_id BIGINT NOT NULL DEFAULT 0,
+    device_hash VARCHAR(80) NOT NULL DEFAULT '',
+    name VARCHAR(120) NOT NULL DEFAULT '',
+    domain_config_id BIGINT NOT NULL DEFAULT 0,
+    cf_tunnel_id VARCHAR(64) NOT NULL,
+    dns_record_id VARCHAR(64) DEFAULT NULL,
+    local_port INT NOT NULL DEFAULT 0,
+    subdomain VARCHAR(80) NOT NULL,
+    hostname VARCHAR(200) NOT NULL,
+    credentials_json TEXT NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uniq_public_tunnel_hostname (hostname),
+    KEY idx_public_tunnel_user (user_id),
+    KEY idx_public_tunnel_device (device_hash)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`).catch((err) => {
+    console.error('[xboard-web] 初始化内网穿透记录表失败（仅内网穿透不可用）:', err?.message || err)
+  })
+  // 旧表补列：未登录免费额度通过设备标识归属隧道
+  await pool.query(`ALTER TABLE xb_public_tunnels ADD COLUMN device_hash VARCHAR(80) NOT NULL DEFAULT ''`).catch(() => undefined)
+  await pool.query(`ALTER TABLE xb_public_tunnels ADD INDEX idx_public_tunnel_device (device_hash)`).catch(() => undefined)
 }
 
 async function consumeEmailCode(pool: mysql.Pool, email: string, code: string, purpose: 'register' | 'reset') {
@@ -346,6 +369,183 @@ async function buildCloudUser(
     ops_conn_limit: Math.max(0, Number(planRow?.ops_conn_limit ?? (slug === 'free' ? 5 : 0))),
     device_limit: Math.max(1, Number(planRow?.device_limit ?? 1)),
     storage_mb: Math.max(0, Number(planRow?.storage_mb ?? 100)),
+  }
+}
+
+function httpError(message: string, status = 400) {
+  return Object.assign(new Error(message), { status })
+}
+
+const TUNNEL_RESERVED_SUBDOMAINS = new Set([
+  'www', 'api', 'admin', 'root', 'mail', 'smtp', 'ftp', 'ns', 'ns1', 'ns2',
+  'cdn', 'panel', 'login', 'auth', 'console', 'dashboard', 'xboard',
+])
+
+function normalizeTunnelSubdomain(raw: unknown) {
+  return String(raw || '').trim().toLowerCase().replace(/\.+$/, '')
+}
+
+function validateTunnelSubdomain(subdomain: string) {
+  if (!subdomain) throw httpError('请填写子域名')
+  if (subdomain.length > 40) throw httpError('子域名过长（最多 40 个字符）')
+  if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(subdomain)) {
+    throw httpError('子域名只能包含小写字母、数字和短横线，且不能以短横线开头或结尾')
+  }
+  if (TUNNEL_RESERVED_SUBDOMAINS.has(subdomain)) throw httpError('该子域名为保留名称，请更换一个')
+}
+
+function tunnelLimitForPlan(slug: string) {
+  const s = String(slug || 'free').trim() || 'free'
+  if (s === 'free') return 1
+  if (s.startsWith('ultra_') || s === 'life') return 10
+  return 3
+}
+
+// 未登录免费版额度：每台设备 1 条；设备标识由客户端本机生成并随请求头发送
+const TUNNEL_GUEST_LIMIT = 1
+const TUNNEL_DEVICE_KEY_RE = /^[a-f0-9]{32,128}$/
+
+interface TunnelOwner {
+  userId: number
+  deviceHash: string
+  limit: number
+  anonymous: boolean
+  owns: (row: mysql.RowDataPacket) => boolean
+}
+
+async function resolveTunnelOwner(pool: mysql.Pool, req: CloudReq): Promise<TunnelOwner> {
+  const token = bearerToken(req)
+  const rawKey = header(req, 'x-xb-device-key').trim().toLowerCase()
+  const deviceHash = TUNNEL_DEVICE_KEY_RE.test(rawKey) ? sha256Hex(rawKey) : ''
+  if (token) {
+    // 带登录令牌但已失效时直接报错，不静默降级为匿名设备
+    const user = await requireUser(pool, req)
+    const limit = await tunnelQuotaForUser(pool, user.id)
+    return {
+      userId: user.id,
+      deviceHash,
+      limit,
+      anonymous: false,
+      owns: (row) =>
+        Number(row.user_id || 0) === user.id ||
+        (deviceHash !== '' && String(row.device_hash || '') === deviceHash),
+    }
+  }
+  if (!deviceHash) {
+    throw Object.assign(new Error('请先登录账号，或升级到最新版客户端后使用免费穿透额度'), { status: 401 })
+  }
+  return {
+    userId: 0,
+    deviceHash,
+    limit: TUNNEL_GUEST_LIMIT,
+    anonymous: true,
+    owns: (row) => String(row.device_hash || '') === deviceHash,
+  }
+}
+
+async function tunnelQuotaForUser(pool: mysql.Pool, userId: number) {
+  const [rows] = await pool.query<mysql.RowDataPacket[]>(
+    `SELECT CASE
+       WHEN plan_expires_at IS NOT NULL AND plan_expires_at < NOW() THEN 'free'
+       WHEN IFNULL(plan_slug, '') = '' THEN 'free'
+       ELSE plan_slug
+     END AS slug
+     FROM xb_users WHERE id = ? LIMIT 1`,
+    [userId],
+  )
+  return tunnelLimitForPlan(String(rows[0]?.slug || 'free'))
+}
+
+interface TunnelDomainConfig {
+  id: number
+  domain: string
+  zoneId: string
+  accountId: string
+  apiToken: string
+}
+
+async function loadTunnelDomainConfig(pool: mysql.Pool, id: number): Promise<TunnelDomainConfig> {
+  const tp = getTunnelPool(pool)
+  const base = `SELECT id, domain, zone_id, account_id, api_token FROM domain_configs`
+  const [rows] = id > 0
+    ? await tp.query<mysql.RowDataPacket[]>(`${base} WHERE id = ? LIMIT 1`, [id])
+    : await tp.query<mysql.RowDataPacket[]>(`${base} ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1`)
+  const row = rows[0]
+  const domain = String(row?.domain || '').trim().replace(/^\.+/, '')
+  const zoneId = String(row?.zone_id || '').trim()
+  const apiToken = String(row?.api_token || '').trim()
+  if (!row || !domain || !zoneId || !apiToken) throw httpError('穿透服务暂不可用，请稍后重试', 503)
+  return {
+    id: Number(row.id),
+    domain,
+    zoneId,
+    accountId: String(row?.account_id || '').trim(),
+    apiToken,
+  }
+}
+
+async function cloudflareRequest(apiToken: string, method: string, path: string, body?: unknown): Promise<any> {
+  let resp: Response
+  try {
+    resp = await fetch(`https://api.cloudflare.com/client/v4${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${apiToken}`, 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw httpError('无法连接 Cloudflare，请稍后重试', 502)
+  }
+  const json = (await resp.json().catch(() => ({}))) as {
+    success?: boolean
+    result?: any
+    errors?: { message?: string }[]
+  }
+  if (!resp.ok || json.success === false) {
+    const detail = json.errors?.[0]?.message || `HTTP ${resp.status}`
+    const lower = detail.toLowerCase()
+    if (lower.includes('already exists') || lower.includes('81057')) {
+      throw httpError('该域名记录已存在，请更换子域名', 409)
+    }
+    if (
+      lower.includes('authentication') ||
+      lower.includes('unauthorized') ||
+      lower.includes('10000') ||
+      lower.includes('9109')
+    ) {
+      throw httpError('穿透服务配置异常，请联系管理员', 502)
+    }
+    throw httpError(`Cloudflare 请求失败：${detail}`, 502)
+  }
+  return json.result
+}
+
+async function ensureCfAccountId(pool: mysql.Pool, cfg: TunnelDomainConfig): Promise<string> {
+  if (cfg.accountId) return cfg.accountId
+  const zone = await cloudflareRequest(cfg.apiToken, 'GET', `/zones/${encodeURIComponent(cfg.zoneId)}`)
+  const accountId = String(zone?.account?.id || '').trim()
+  if (!accountId) throw httpError('无法获取 Cloudflare Account ID，请在后台补全后重试', 502)
+  await getTunnelPool(pool).query(`UPDATE domain_configs SET account_id = ? WHERE id = ?`, [accountId, cfg.id])
+  cfg.accountId = accountId
+  return accountId
+}
+
+function tunnelRecordPayload(
+  id: string,
+  row: { name: unknown; cf_tunnel_id: unknown; local_port: unknown; subdomain: unknown; hostname: unknown; dns_record_id: unknown; credentials_json: unknown; created_at?: unknown },
+) {
+  const createdAt = row.created_at instanceof Date
+    ? row.created_at.toISOString()
+    : String(row.created_at || new Date().toISOString())
+  return {
+    id,
+    name: String(row.name || ''),
+    tunnel_id: String(row.cf_tunnel_id || ''),
+    local_port: Number(row.local_port || 0),
+    subdomain: String(row.subdomain || ''),
+    hostname: String(row.hostname || ''),
+    dns_record_id: row.dns_record_id ? String(row.dns_record_id) : null,
+    credentials_json: String(row.credentials_json || ''),
+    created_at: createdAt,
   }
 }
 
@@ -1201,27 +1401,196 @@ export async function routeCloud(
     return true
   }
 
-  if (method === 'GET' && path === '/api/cloud/tunnel/credentials') {
-    const tp = getTunnelPool(pool)
-    const idParam = Number(query.get('id') || 0)
-    const [rows] = await tp.query<mysql.RowDataPacket[]>(
-      idParam > 0
-        ? `SELECT id, name, domain, zone_id, account_id, api_token, is_default FROM domain_configs WHERE id = ? LIMIT 1`
-        : `SELECT id, name, domain, zone_id, account_id, api_token, is_default FROM domain_configs ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1`,
-      idParam > 0 ? [idParam] : [],
+  // 内网穿透由服务端代管：Cloudflare API Token 只保存在 domain_configs 中，永不下发给客户端。
+  // 登录用户按套餐额度；未登录用户凭客户端本机设备标识享受免费版 1 条额度。
+  if (method === 'POST' && path === '/api/cloud/tunnel/create') {
+    const owner = await resolveTunnelOwner(pool, req)
+    if (owner.anonymous) {
+      const ip = extractClientIp(req.headers, req.socket?.remoteAddress)
+      if (!checkRateLimit(`tunnel-anon-h:${ip}`, 5, 60 * 60 * 1000)) {
+        throw httpError('创建过于频繁，请稍后再试', 429)
+      }
+      if (!checkRateLimit(`tunnel-anon-d:${ip}`, 10, 24 * 60 * 60 * 1000)) {
+        throw httpError('今日创建次数已达上限，请明天再试', 429)
+      }
+    }
+    const body = await readBody(req)
+    const name = String(body.name || '').trim().slice(0, 120)
+    const localPort = Number(body.local_port ?? 0)
+    const subdomain = normalizeTunnelSubdomain(body.subdomain)
+    if (!name) throw httpError('请填写隧道名称')
+    if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) throw httpError('请填写有效的本地端口')
+    validateTunnelSubdomain(subdomain)
+    const limit = owner.limit
+    const [[countRow]] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT COUNT(*) AS n FROM xb_public_tunnels
+       WHERE (? > 0 AND user_id = ?) OR (? <> '' AND device_hash = ?)`,
+      [owner.userId, owner.userId, owner.deviceHash, owner.deviceHash],
     )
-    const row = rows[0]
-    if (!row || !String(row.domain || '').trim() || !String(row.zone_id || '').trim() || !String(row.api_token || '').trim()) {
-      send(res, 404, { message: '穿透服务暂不可用，请稍后重试' })
+    if (limit > 0 && Number(countRow?.n || 0) >= limit) {
+      const tip = owner.anonymous
+        ? `免费版最多可创建 ${limit} 条穿透连接，登录后可提升额度，或删除已有连接`
+        : `当前套餐最多可创建 ${limit} 条穿透连接，请升级套餐或删除已有连接`
+      throw httpError(tip, 403)
+    }
+    const cfg = await loadTunnelDomainConfig(pool, Number(body.domain_config_id || 0))
+    const hostname = `${subdomain}.${cfg.domain}`
+    const [dup] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT id FROM xb_public_tunnels WHERE hostname = ? LIMIT 1`,
+      [hostname],
+    )
+    if (dup.length) throw httpError(`子域名「${subdomain}」已被占用，请更换`, 409)
+
+    const accountId = await ensureCfAccountId(pool, cfg)
+    const tunnelSecret = randomBytes(32).toString('base64')
+    const cfName = `xb-${randomUUID().replace(/-/g, '')}`
+    const cfTunnel = await cloudflareRequest(
+      cfg.apiToken,
+      'POST',
+      `/accounts/${encodeURIComponent(accountId)}/cfd_tunnel`,
+      { name: cfName, tunnel_secret: tunnelSecret },
+    )
+    const cfTunnelId = String(cfTunnel?.id || '').trim()
+    if (!cfTunnelId) throw httpError('创建隧道失败，请稍后重试', 502)
+    let dnsRecordId: string | null = null
+    try {
+      const dns = await cloudflareRequest(cfg.apiToken, 'POST', `/zones/${encodeURIComponent(cfg.zoneId)}/dns_records`, {
+        type: 'CNAME',
+        name: hostname,
+        content: `${cfTunnelId}.cfargotunnel.com`,
+        proxied: true,
+        ttl: 1,
+      })
+      dnsRecordId = dns?.id ? String(dns.id) : null
+    } catch (err) {
+      await cloudflareRequest(
+        cfg.apiToken,
+        'DELETE',
+        `/accounts/${encodeURIComponent(accountId)}/cfd_tunnel/${encodeURIComponent(cfTunnelId)}?cascade=true`,
+      ).catch(() => undefined)
+      throw err
+    }
+    const credentialsJson = JSON.stringify({
+      AccountTag: accountId,
+      TunnelID: cfTunnelId,
+      TunnelName: cfName,
+      TunnelSecret: tunnelSecret,
+    })
+    const recordId = randomUUID()
+    await pool.query(
+      `INSERT INTO xb_public_tunnels
+         (id, user_id, device_hash, name, domain_config_id, cf_tunnel_id, dns_record_id, local_port, subdomain, hostname, credentials_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [recordId, owner.userId, owner.deviceHash, name, cfg.id, cfTunnelId, dnsRecordId, localPort, subdomain, hostname, credentialsJson],
+    )
+    send(res, 200, tunnelRecordPayload(recordId, {
+      name,
+      cf_tunnel_id: cfTunnelId,
+      local_port: localPort,
+      subdomain,
+      hostname,
+      dns_record_id: dnsRecordId,
+      credentials_json: credentialsJson,
+      created_at: new Date().toISOString(),
+    }))
+    return true
+  }
+
+  const cloudTunnelMatch = path.match(/^\/api\/cloud\/tunnel\/([0-9a-zA-Z-]{6,64})$/)
+  if (cloudTunnelMatch && (method === 'PUT' || method === 'DELETE')) {
+    const owner = await resolveTunnelOwner(pool, req)
+    const tunnelId = cloudTunnelMatch[1]
+    const [found] = await pool.query<mysql.RowDataPacket[]>(
+      `SELECT * FROM xb_public_tunnels WHERE id = ? LIMIT 1`,
+      [tunnelId],
+    )
+    const existing = found[0]
+    if (!existing || !owner.owns(existing)) throw httpError('穿透连接不存在或已删除', 404)
+
+    if (method === 'DELETE') {
+      try {
+        const cfg = await loadTunnelDomainConfig(pool, Number(existing.domain_config_id || 0))
+        if (existing.dns_record_id) {
+          await cloudflareRequest(
+            cfg.apiToken,
+            'DELETE',
+            `/zones/${encodeURIComponent(cfg.zoneId)}/dns_records/${encodeURIComponent(String(existing.dns_record_id))}`,
+          ).catch(() => undefined)
+        }
+        const accountId = await ensureCfAccountId(pool, cfg).catch(() => '')
+        if (accountId && existing.cf_tunnel_id) {
+          await cloudflareRequest(
+            cfg.apiToken,
+            'DELETE',
+            `/accounts/${encodeURIComponent(accountId)}/cfd_tunnel/${encodeURIComponent(String(existing.cf_tunnel_id))}?cascade=true`,
+          ).catch(() => undefined)
+        }
+      } catch {
+        /* 域名配置缺失时仍允许清理记录 */
+      }
+      await pool.query(`DELETE FROM xb_public_tunnels WHERE id = ?`, [tunnelId])
+      send(res, 200, { ok: true })
       return true
     }
-    const account = String(row.account_id || '').trim()
-    send(res, 200, {
-      domain: String(row.domain || '').trim().replace(/^\.+/, ''),
-      zone_id: String(row.zone_id || '').trim(),
-      account_id: account || null,
-      api_token: String(row.api_token || '').trim(),
-    })
+
+    const body = await readBody(req)
+    const name = String(body.name ?? existing.name ?? '').trim().slice(0, 120)
+    const localPort = body.local_port !== undefined ? Number(body.local_port) : Number(existing.local_port || 0)
+    const subdomain = body.subdomain !== undefined
+      ? normalizeTunnelSubdomain(body.subdomain)
+      : String(existing.subdomain || '')
+    if (!name) throw httpError('请填写隧道名称')
+    if (!Number.isInteger(localPort) || localPort < 1 || localPort > 65535) throw httpError('请填写有效的本地端口')
+    validateTunnelSubdomain(subdomain)
+    const cfgId = Number(body.domain_config_id || 0) > 0
+      ? Number(body.domain_config_id)
+      : Number(existing.domain_config_id || 0)
+    const cfg = await loadTunnelDomainConfig(pool, cfgId)
+    const hostname = `${subdomain}.${cfg.domain}`
+    let dnsRecordId = existing.dns_record_id ? String(existing.dns_record_id) : null
+    if (hostname !== String(existing.hostname)) {
+      const [dup] = await pool.query<mysql.RowDataPacket[]>(
+        `SELECT id FROM xb_public_tunnels WHERE hostname = ? AND id <> ? LIMIT 1`,
+        [hostname, tunnelId],
+      )
+      if (dup.length) throw httpError(`子域名「${subdomain}」已被占用，请更换`, 409)
+      const dns = await cloudflareRequest(cfg.apiToken, 'POST', `/zones/${encodeURIComponent(cfg.zoneId)}/dns_records`, {
+        type: 'CNAME',
+        name: hostname,
+        content: `${String(existing.cf_tunnel_id)}.cfargotunnel.com`,
+        proxied: true,
+        ttl: 1,
+      })
+      dnsRecordId = dns?.id ? String(dns.id) : null
+      if (existing.dns_record_id) {
+        try {
+          const oldCfg = await loadTunnelDomainConfig(pool, Number(existing.domain_config_id || 0))
+          await cloudflareRequest(
+            oldCfg.apiToken,
+            'DELETE',
+            `/zones/${encodeURIComponent(oldCfg.zoneId)}/dns_records/${encodeURIComponent(String(existing.dns_record_id))}`,
+          )
+        } catch {
+          /* 旧解析记录清理失败不影响主流程 */
+        }
+      }
+    }
+    await pool.query(
+      `UPDATE xb_public_tunnels
+       SET name = ?, domain_config_id = ?, local_port = ?, subdomain = ?, hostname = ?, dns_record_id = ?
+       WHERE id = ?`,
+      [name, cfg.id, localPort, subdomain, hostname, dnsRecordId, tunnelId],
+    )
+    send(res, 200, tunnelRecordPayload(tunnelId, {
+      name,
+      cf_tunnel_id: existing.cf_tunnel_id,
+      local_port: localPort,
+      subdomain,
+      hostname,
+      dns_record_id: dnsRecordId,
+      credentials_json: existing.credentials_json,
+      created_at: existing.created_at,
+    }))
     return true
   }
 

@@ -124,13 +124,13 @@ async function submit() {
     if (editingId.value) {
       await api(`/api/admin/tunnel-domains/${editingId.value}`, {
         method: 'PUT',
-        body: JSON.stringify(payload),
+        body: payload,
       })
       message.success('穿透域名已更新')
     } else {
       await api('/api/admin/tunnel-domains', {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: payload,
       })
       message.success('穿透域名已添加')
     }

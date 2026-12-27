@@ -6,11 +6,11 @@
 
 **集串口 / Modbus 调试、MQTT 与 AI 解读、数据库开发、服务器运维与 API 测试于一体的 Windows 桌面工作台。**
 
-[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.4-informational.svg)](https://xboard.luckynet.site/releases) [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](https://xboard.luckynet.site/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue.svg)](LICENSE) [![Version](https://img.shields.io/badge/version-1.3.5-informational.svg)](https://xboard.luckynet.site/releases) [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](https://xboard.luckynet.site/#download) [![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB.svg?logo=tauri&logoColor=white)](https://v2.tauri.app/) [![Vue](https://img.shields.io/badge/Vue-3-4FC08D.svg?logo=vue.js&logoColor=white)](https://vuejs.org/)
 
 [English](./README.md) | **简体中文**
 
-当前版本：`1.3.4`（与上游官方站 `xboard.com.cn` 的 2.x 版本线独立演进）
+当前版本：`1.3.5`（与上游官方站 `xboard.com.cn` 的 2.x 版本线独立演进）
 
 [本分支发布站](https://xboard.luckynet.site/) · [本分支源码](https://github.com/seazt/Xboard) · [下载](https://xboard.luckynet.site/#download) · [用户文档](https://xboard.luckynet.site/docs) · [历史版本](https://xboard.luckynet.site/releases) · [上游开源项目](https://github.com/mars-factory/Xboard) · [从源码构建](#从源码构建) · [许可证](#许可证)
 

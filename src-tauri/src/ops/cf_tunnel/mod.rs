@@ -1,20 +1,15 @@
 mod builtin;
-mod cloudflare;
 mod process;
 
 use crate::settings::{app_data_dir, open_app_db};
 use builtin::DomainOption;
-use cloudflare::{
-    create_dns, create_named_tunnel, delete_cloud_tunnel, delete_dns, user_facing,
-    CloudflareClient,
-};
 use process::{ensure_cloudflared_binary, init_cloudflared_binary, CloudflaredManager};
+use reqwest::Method;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use tauri::path::BaseDirectory;
 use tauri::{AppHandle, Manager};
-use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -80,23 +75,38 @@ fn ensure_table() -> Result<(), String> {
     Ok(())
 }
 
-async fn creds_for_request(
-    domain_config_id: Option<u64>,
-    hostname: Option<&str>,
-) -> Result<cloudflare::CloudflareCredentials, String> {
-    if let Some(id) = domain_config_id {
-        return builtin::load_credentials(Some(id)).await;
+fn user_facing(err: &str) -> String {
+    let lower = err.to_lowercase();
+    if lower.contains("未找到") && (lower.contains("cloudflared") || lower.contains("隧道核心")) {
+        return "正在准备隧道核心，请稍后重试".into();
     }
-    if let Some(hostname) = hostname {
-        if let Ok(options) = builtin::list_domain_options().await {
-            for item in options {
-                if hostname == item.domain || hostname.ends_with(&format!(".{}", item.domain)) {
-                    return builtin::load_credentials(Some(item.id)).await;
-                }
-            }
-        }
-    }
-    builtin::load_credentials(None).await
+    err.to_string()
+}
+
+/// 读取当前云账号登录令牌（前端登录后保存在本机保险库 `cloud_token`）
+/// 未登录时返回 None：客户端会携带本机设备标识，使用服务端提供的免费版 1 条额度
+fn cloud_token() -> Option<String> {
+    crate::crypto::vault_get("cloud_token".to_string())
+        .ok()
+        .flatten()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+/// 服务端 `/api/cloud/tunnel/*` 返回的穿透记录
+#[derive(Debug, Deserialize)]
+struct CloudTunnelResponse {
+    id: String,
+    name: String,
+    tunnel_id: String,
+    local_port: u16,
+    subdomain: String,
+    hostname: String,
+    #[serde(default)]
+    dns_record_id: Option<String>,
+    #[serde(default)]
+    created_at: String,
+    credentials_json: String,
 }
 
 fn tunnel_dir(id: &str) -> PathBuf {
@@ -314,46 +324,52 @@ pub async fn cf_tunnel_create(request: CreatePublicTunnelRequest) -> Result<Publ
     if sub_taken > 0 {
         return Err(format!("子域名「{subdomain}」已被占用"));
     }
+    drop(conn);
 
-    let creds = creds_for_request(request.domain_config_id, None).await?;
-    let client = CloudflareClient::new(&creds.api_token, &creds.zone_id);
-    let cf_name = format!("xb-{}", Uuid::new_v4().simple());
-    let cf_result = create_named_tunnel(&client, &cf_name, creds.account_id.as_deref())
-        .await
-        .map_err(|e| user_facing(&e))?;
-    let tunnel_id = cf_result.id.clone();
-    let hostname = format!("{subdomain}.{}", creds.domain);
-    let dns_record_id = match create_dns(&client, &subdomain, &tunnel_id).await {
-        Ok(record) => Some(record.id),
-        Err(_) => None,
-    };
+    let token = cloud_token();
+    let payload = serde_json::json!({
+        "name": name,
+        "local_port": request.local_port,
+        "subdomain": subdomain,
+        "domain_config_id": request.domain_config_id,
+    });
+    // Cloudflare 隧道与 DNS 解析由服务端代为创建，客户端只拿到本条隧道的运行凭证
+    let created: CloudTunnelResponse = crate::account::request_json(
+        Method::POST,
+        "/api/cloud/tunnel/create",
+        token.as_deref(),
+        Some(payload),
+    )
+    .await?;
 
-    let creds_json = if let Some(file) = cf_result.credentials_file {
-        serde_json::to_string_pretty(&file).map_err(|_| "创建隧道失败，请稍后重试".to_string())?
+    let (config_path, credentials_path) = write_tunnel_files(
+        &created.id,
+        &created.tunnel_id,
+        &created.hostname,
+        created.local_port,
+        &created.credentials_json,
+    )?;
+    let created_at = if created.created_at.trim().is_empty() {
+        chrono::Utc::now().to_rfc3339()
     } else {
-        return Err("创建隧道失败，请稍后重试".into());
+        created.created_at.clone()
     };
-
-    let local_id = Uuid::new_v4().to_string();
-    let (config_path, credentials_path) =
-        write_tunnel_files(&local_id, &tunnel_id, &hostname, request.local_port, &creds_json)?;
-
     let row = TunnelRow {
         tunnel: PublicTunnel {
-            id: local_id,
-            name,
-            tunnel_id,
-            local_port: request.local_port,
-            subdomain,
-            hostname,
+            id: created.id.clone(),
+            name: created.name,
+            tunnel_id: created.tunnel_id,
+            local_port: created.local_port,
+            subdomain: created.subdomain,
+            hostname: created.hostname,
             status: TunnelStatus::Stopped,
-            created_at: chrono::Utc::now().to_rfc3339(),
-            dns_record_id,
+            created_at,
+            dns_record_id: created.dns_record_id,
             last_error: None,
         },
         config_path: config_path.to_string_lossy().to_string(),
         credentials_path: credentials_path.to_string_lossy().to_string(),
-        credentials_json: Some(creds_json),
+        credentials_json: Some(created.credentials_json),
     };
     save_row(&row)?;
     Ok(row.tunnel)
@@ -463,36 +479,37 @@ pub async fn cf_tunnel_update(
         return Err("请填写完整的隧道信息".into());
     }
 
-    let creds = creds_for_request(request.domain_config_id, Some(&row.tunnel.hostname)).await?;
-    let hostname_changed = subdomain != row.tunnel.subdomain;
-    if hostname_changed {
-        let client = CloudflareClient::new(&creds.api_token, &creds.zone_id);
-        if let Some(record_id) = &row.tunnel.dns_record_id {
-            let _ = delete_dns(&client, record_id).await;
-        }
-        let next_hostname = format!("{subdomain}.{}", creds.domain);
-        row.tunnel.dns_record_id = match create_dns(&client, &subdomain, &row.tunnel.tunnel_id).await {
-            Ok(record) => Some(record.id),
-            Err(_) => None,
-        };
-        row.tunnel.hostname = next_hostname;
-        row.tunnel.subdomain = subdomain;
-    }
-    row.tunnel.name = name;
-    row.tunnel.local_port = request.local_port;
-    let creds_json = row
-        .credentials_json
-        .clone()
-        .ok_or_else(|| "缺少隧道凭证".to_string())?;
+    let token = cloud_token();
+    let payload = serde_json::json!({
+        "name": name,
+        "local_port": request.local_port,
+        "subdomain": subdomain,
+        "domain_config_id": request.domain_config_id,
+    });
+    // 子域名/域名变更引起的 DNS 解析增删同样由服务端完成
+    let updated: CloudTunnelResponse = crate::account::request_json(
+        Method::PUT,
+        &format!("/api/cloud/tunnel/{id}"),
+        token.as_deref(),
+        Some(payload),
+    )
+    .await?;
+
     let (config_path, credentials_path) = write_tunnel_files(
         &row.tunnel.id,
         &row.tunnel.tunnel_id,
-        &row.tunnel.hostname,
-        row.tunnel.local_port,
-        &creds_json,
+        &updated.hostname,
+        updated.local_port,
+        &updated.credentials_json,
     )?;
+    row.tunnel.name = updated.name;
+    row.tunnel.local_port = updated.local_port;
+    row.tunnel.subdomain = updated.subdomain;
+    row.tunnel.hostname = updated.hostname;
+    row.tunnel.dns_record_id = updated.dns_record_id;
     row.config_path = config_path.to_string_lossy().to_string();
     row.credentials_path = credentials_path.to_string_lossy().to_string();
+    row.credentials_json = Some(updated.credentials_json);
     save_row(&row)?;
     Ok(row.tunnel)
 }
@@ -502,17 +519,19 @@ pub async fn cf_tunnel_delete(id: String) -> Result<(), String> {
     let row = get_row(&id)?;
     let path = PathBuf::from(&row.config_path);
     let _ = CloudflaredManager::global().stop(&id, &path);
-    if let Ok(creds) = creds_for_request(None, Some(&row.tunnel.hostname)).await {
-        let client = CloudflareClient::new(&creds.api_token, &creds.zone_id);
-        if let Some(record_id) = &row.tunnel.dns_record_id {
-            let _ = delete_dns(&client, record_id).await;
+    let token = cloud_token();
+    let remote: Result<serde_json::Value, String> = crate::account::request_json(
+        Method::DELETE,
+        &format!("/api/cloud/tunnel/{id}"),
+        token.as_deref(),
+        None,
+    )
+    .await;
+    // 服务端记录已不存在时仍允许清理本地残留
+    if let Err(err) = remote {
+        if !err.contains("不存在") {
+            return Err(err);
         }
-        let _ = delete_cloud_tunnel(
-            &client,
-            &row.tunnel.tunnel_id,
-            creds.account_id.as_deref(),
-        )
-        .await;
     }
     let _ = std::fs::remove_dir_all(tunnel_dir(&id));
     let conn = open_app_db()?;

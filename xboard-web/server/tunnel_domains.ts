@@ -48,7 +48,16 @@ function readBody(req: Req) {
         return
       }
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>)
+        let parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+        // 兼容旧版前端把对象二次 JSON.stringify 后提交（解析出来是字符串）的情况
+        if (typeof parsed === 'string') {
+          try {
+            parsed = JSON.parse(parsed)
+          } catch {
+            /* 保留原值 */
+          }
+        }
+        resolve((parsed && typeof parsed === 'object' ? parsed : {}) as Record<string, unknown>)
       } catch {
         reject(new Error('请求格式不正确'))
       }
