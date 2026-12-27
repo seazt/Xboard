@@ -153,6 +153,7 @@ const STATUS_HINTS: Record<string, string[]> = {
   ],
   ftp: [
     '连接服务器后可部署网站、管理 Docker、申请 SSL 证书',
+    '环境安装里可一键装 Docker、Node.js、Python、Nginx 等',
     '网站部署里可以做本机构建，再上传到这台服务器',
     '网页监控从本机定时检查站点，异常时发飞书或 Webhook',
     '终端和文件可以并排使用，支持上传下载',

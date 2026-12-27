@@ -24,6 +24,7 @@ export const SOFT_CATALOG: SoftCatalogItem[] = [
   { id: 'caddy', name: 'Caddy', category: 'Web 服务器', upstreamApp: 'caddy' },
   { id: 'frankenphp', name: 'FrankenPHP', category: 'Web 服务器', upstreamApp: 'frankenphp' },
   { id: 'tomcat', name: 'Tomcat', category: 'Web 服务器', upstreamApp: 'tomcat' },
+  { id: 'docker', name: 'Docker', category: 'Web 服务器', upstreamApp: 'docker' },
   { id: 'node', name: 'Node.js', category: '语言 & 运行时', upstreamApp: 'node' },
   { id: 'python', name: 'Python', category: '语言 & 运行时', upstreamApp: 'python' },
   { id: 'golang', name: 'Go', category: '语言 & 运行时', upstreamApp: 'golang' },
@@ -32,6 +33,7 @@ export const SOFT_CATALOG: SoftCatalogItem[] = [
   { id: 'ruby', name: 'Ruby', category: '语言 & 运行时', upstreamApp: 'ruby' },
   { id: 'erlang', name: 'Erlang', category: '语言 & 运行时', upstreamApp: 'erlang' },
   { id: 'maven', name: 'Maven', category: '语言 & 运行时', upstreamApp: 'maven' },
+  { id: 'git', name: 'Git', category: '开发工具', upstreamApp: 'git' },
   { id: 'gradle', name: 'Gradle', category: '语言 & 运行时', upstreamApp: 'gradle' },
   { id: 'composer', name: 'Composer', category: '语言 & 运行时', upstreamApp: 'composer' },
   { id: 'flutter', name: 'Flutter', category: '语言 & 运行时', upstreamApp: 'flutter' },
@@ -362,11 +364,241 @@ const CURATED_REDIS_WIN_X86: UpstreamItem[] = [
   },
 ]
 
+/**
+ * Linux 精选版本表：这些软件上游 FlyEnv 没有收录（或返回 400/空），
+ * 统一改用官方现成的 Linux 压缩包直链（支持 x86_64 / aarch64）。
+ */
+const NODE_VERSIONS = ['22.24.0', '20.20.2', '18.20.8']
+const DOCKER_VERSIONS = ['29.10.2', '29.10.1', '29.10.0']
+
+function curatedNodeLinux(arch: string): UpstreamItem[] {
+  const a = arch === 'arm' ? 'arm64' : 'x64'
+  return NODE_VERSIONS.map((version) => ({
+    version,
+    mVersion: version.split('.')[0],
+    url: `https://nodejs.org/dist/v${version}/node-v${version}-linux-${a}.tar.xz`,
+  }))
+}
+
+function curatedDockerLinux(arch: string): UpstreamItem[] {
+  const a = arch === 'arm' ? 'aarch64' : 'x86_64'
+  return DOCKER_VERSIONS.map((version) => ({
+    version,
+    mVersion: version.split('.')[0],
+    url: `https://download.docker.com/linux/static/stable/${a}/docker-${version}.tgz`,
+  }))
+}
+
+function curatedMysqlLinux(arch: string): UpstreamItem[] {
+  if (arch === 'arm') {
+    return [
+      {
+        version: '8.4.4',
+        mVersion: '8.4',
+        url: 'https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.4-linux-glibc2.28-aarch64.tar.xz',
+      },
+      {
+        version: '8.0.44',
+        mVersion: '8.0',
+        url: 'https://cdn.mysql.com/Downloads/MySQL-8.0/mysql-8.0.44-linux-glibc2.28-aarch64.tar.xz',
+      },
+      {
+        version: '8.0.41',
+        mVersion: '8.0',
+        url: 'https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.41-linux-glibc2.28-aarch64.tar.xz',
+      },
+    ]
+  }
+  return [
+    {
+      version: '8.4.4',
+      mVersion: '8.4',
+      url: 'https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.4-linux-glibc2.28-x86_64.tar.xz',
+    },
+    {
+      version: '8.0.44',
+      mVersion: '8.0',
+      url: 'https://cdn.mysql.com/Downloads/MySQL-8.0/mysql-8.0.44-linux-glibc2.28-x86_64.tar.xz',
+    },
+    {
+      version: '8.0.41',
+      mVersion: '8.0',
+      url: 'https://cdn.mysql.com/archives/mysql-8.0/mysql-8.0.41-linux-glibc2.17-x86_64.tar.xz',
+    },
+    {
+      version: '5.7.44',
+      mVersion: '5.7',
+      url: 'https://cdn.mysql.com/archives/mysql-5.7/mysql-5.7.44-linux-glibc2.12-x86_64.tar.gz',
+    },
+  ]
+}
+
+function curatedMariadbLinux(arch: string): UpstreamItem[] {
+  if (arch === 'arm') {
+    return [
+      {
+        version: '11.4.5',
+        mVersion: '11.4',
+        url: 'https://downloads.mariadb.com/MariaDB/mariadb-11.4.5/bintar-linux-systemd-aarch64/mariadb-11.4.5-linux-systemd-aarch64.tar.gz',
+      },
+    ]
+  }
+  return [
+    {
+      version: '11.4.5',
+      mVersion: '11.4',
+      url: 'https://archive.mariadb.org/mariadb-11.4.5/bintar-linux-systemd-x86_64/mariadb-11.4.5-linux-systemd-x86_64.tar.gz',
+    },
+    {
+      version: '10.11.10',
+      mVersion: '10.11',
+      url: 'https://archive.mariadb.org/mariadb-10.11.10/bintar-linux-systemd-x86_64/mariadb-10.11.10-linux-systemd-x86_64.tar.gz',
+    },
+  ]
+}
+
+function curatedMongodbLinux(arch: string): UpstreamItem[] {
+  const a = arch === 'arm' ? 'aarch64' : 'x86_64'
+  const base = `https://fastdl.mongodb.org/linux/mongodb-linux-${a}-ubuntu2204`
+  const list: UpstreamItem[] = [
+    { version: '8.0.4', mVersion: '8.0', url: `${base}-8.0.4.tgz` },
+  ]
+  if (arch !== 'arm') {
+    list.push({ version: '7.0.28', mVersion: '7.0', url: `${base}-7.0.28.tgz` })
+  }
+  return list
+}
+
+function curatedPythonLinux(arch: string): UpstreamItem[] {
+  const a = arch === 'arm' ? 'aarch64' : 'x86_64'
+  const base = 'https://github.com/astral-sh/python-build-standalone/releases/download/20241016'
+  const list: UpstreamItem[] = [
+    {
+      version: '3.12.7',
+      mVersion: '3.12',
+      url: `${base}/cpython-3.12.7%2B20241016-${a}-unknown-linux-gnu-install_only.tar.gz`,
+    },
+  ]
+  if (arch !== 'arm') {
+    list.push({
+      version: '3.11.10',
+      mVersion: '3.11',
+      url: `${base}/cpython-3.11.10%2B20241016-${a}-unknown-linux-gnu-install_only.tar.gz`,
+    })
+  }
+  return list
+}
+
+function curatedRedisLinux(_arch: string): UpstreamItem[] {
+  return [
+    {
+      version: '7.4.2',
+      mVersion: '7.4',
+      url: 'https://download.redis.io/releases/redis-7.4.2.tar.gz',
+    },
+  ]
+}
+
+function curatedMemcachedLinux(_arch: string): UpstreamItem[] {
+  return [
+    {
+      version: '1.6.38',
+      mVersion: '1.6',
+      url: 'https://memcached.org/files/memcached-1.6.38.tar.gz',
+      mirrorUrl: 'https://mirrors.aliyun.com/debian/pool/main/m/memcached/memcached_1.6.38.orig.tar.xz',
+    },
+  ]
+}
+
+function curatedGitLinux(_arch: string): UpstreamItem[] {
+  return [
+    {
+      version: '2.39.5',
+      mVersion: '2.39',
+      url: 'https://mirrors.edge.kernel.org/pub/software/scm/git/git-2.39.5.tar.xz',
+      mirrorUrl: 'https://mirrors.aliyun.com/debian/pool/main/g/git/git_2.39.5.orig.tar.xz',
+    },
+  ]
+}
+
+function curatedApacheLinux(_arch: string): UpstreamItem[] {
+  return [
+    {
+      version: '2.4.72',
+      mVersion: '2.4',
+      url: 'https://dlcdn.apache.org/httpd/httpd-2.4.72.tar.gz',
+      mirrorUrl: 'https://mirrors.aliyun.com/apache/httpd/httpd-2.4.72.tar.gz',
+    },
+  ]
+}
+
+function curatedErlangLinux(arch: string): UpstreamItem[] {
+  // Hex 官方仅提供 x86_64 的 Linux 预编译包，ARM 暂不提供 version
+  if (arch === 'arm') return []
+  return [
+    {
+      version: '26.2',
+      mVersion: '26',
+      url: 'https://builds.hex.pm/builds/otp/ubuntu-18.04/OTP-26.2.tar.gz',
+    },
+  ]
+}
+
+const CURATED_LINUX_FUNCS: Record<string, (arch: string) => UpstreamItem[]> = {
+  node: curatedNodeLinux,
+  docker: curatedDockerLinux,
+  mysql: curatedMysqlLinux,
+  mariadb: curatedMariadbLinux,
+  mongodb: curatedMongodbLinux,
+  python: curatedPythonLinux,
+  redis: curatedRedisLinux,
+  memcached: curatedMemcachedLinux,
+  git: curatedGitLinux,
+  apache: curatedApacheLinux,
+  erlang: curatedErlangLinux,
+}
+
+/** Linux 下支持从上游 FlyEnv 同步的软件（其余仅支持手动维护或本来就不做 Linux 包） */
+const LINUX_UPSTREAM_IDS = new Set([
+  'rabbitmq',
+  'nginx',
+  'caddy',
+  'tomcat',
+  'node',
+  'python',
+  'golang',
+  'java',
+  'php',
+  'maven',
+  'docker',
+  'mysql',
+  'mariadb',
+  'mongodb',
+  'redis',
+  'memcached',
+  'git',
+  'apache',
+  'erlang',
+])
+
+/** 为部分 Linux 上游直链补充国内镜像，下载失败时客户端会自动回退原地址 */
+function linuxMirrorUrl(app: string, url: string): string {
+  if (app === 'maven') {
+    const m = url.match(/^https?:\/\/(?:dlcdn|archive)\.apache\.org\/apache\/(.+)$/)
+    if (m) return `https://mirrors.aliyun.com/apache/${m[1]}`
+  }
+  return ''
+}
+
 async function fetchUpstreamVersions(
   app: string,
   os: string,
   arch: string,
 ): Promise<UpstreamItem[]> {
+  if (os === 'linux') {
+    const curated = CURATED_LINUX_FUNCS[app]
+    if (curated) return curated(arch)
+  }
   if (app === 'java' && os === 'win') {
     return CURATED_JAVA_WIN_X86
   }
@@ -452,6 +684,7 @@ export async function routeAdminSoftVersions(
   if (method === 'GET' && path === '/api/admin/soft-versions') {
     const softId = String(query.get('softId') || '').trim().toLowerCase()
     const os = String(query.get('os') || 'win').trim().toLowerCase()
+    const arch = String(query.get('arch') || '').trim().toLowerCase()
     const status = String(query.get('status') || '').trim().toLowerCase()
     const q = String(query.get('q') || '').trim()
     const pageNo = Math.max(1, Number(query.get('p') || 1) || 1)
@@ -463,6 +696,10 @@ export async function routeAdminSoftVersions(
     if (os && os !== 'all') {
       clauses.push('os = ?')
       params.push(os)
+    }
+    if (arch && arch !== 'all') {
+      clauses.push('arch = ?')
+      params.push(arch)
     }
     if (softId) {
       clauses.push('soft_id = ?')
@@ -484,8 +721,10 @@ export async function routeAdminSoftVersions(
       params,
     )
     const [countRows] = await pool.query<mysql.RowDataPacket[]>(
-      `SELECT soft_id, COUNT(*) AS n FROM xb_soft_versions WHERE os = ? GROUP BY soft_id`,
-      [os === 'all' ? 'win' : os],
+      arch && arch !== 'all'
+        ? `SELECT soft_id, COUNT(*) AS n FROM xb_soft_versions WHERE os = ? AND arch = ? GROUP BY soft_id`
+        : `SELECT soft_id, COUNT(*) AS n FROM xb_soft_versions WHERE os = ? GROUP BY soft_id`,
+      arch && arch !== 'all' ? [os === 'all' ? 'win' : os, arch] : [os === 'all' ? 'win' : os],
     )
     const softCounts: Record<string, number> = {}
     for (const r of countRows) softCounts[String(r.soft_id)] = Number(r.n || 0)
@@ -532,9 +771,12 @@ export async function routeAdminSoftVersions(
       : body.softId
         ? [String(body.softId).trim().toLowerCase()]
         : []
-    const targets = requested.length
+    let targets = requested.length
       ? SOFT_CATALOG.filter((item) => requested.includes(item.id))
       : SOFT_CATALOG
+    if (os === 'linux' && !requested.length) {
+      targets = targets.filter((item) => LINUX_UPSTREAM_IDS.has(item.id))
+    }
 
     let syncedCount = 0
     const failed: { softId: string; name: string; error: string }[] = []
@@ -542,7 +784,9 @@ export async function routeAdminSoftVersions(
     for (const target of targets) {
       try {
         const list = await fetchUpstreamVersions(target.upstreamApp, os, arch)
-        if ((target.id === 'java' || target.id === 'mysql' || target.id === 'redis') && os === 'win') {
+        const curated = (os === 'win' && (target.id === 'java' || target.id === 'mysql' || target.id === 'redis')) ||
+          (os === 'linux' && Boolean(CURATED_LINUX_FUNCS[target.id]))
+        if (curated) {
           await pool.query(
             `DELETE FROM xb_soft_versions WHERE soft_id = ? AND os = ? AND arch = ? AND source = 'sync'`,
             [target.id, os, arch],
@@ -552,16 +796,23 @@ export async function routeAdminSoftVersions(
         for (const item of list) {
           const version = String(item.version || '').trim().slice(0, 40)
           const url = String(item.url || '').trim().slice(0, 512)
-          const mVersion = String(item.mVersion || '').trim().slice(0, 40)
+          // Linux 列表里上游会混入 rc / beta 等预发布版本，默认过滤掉，避免被选为默认安装版本
+          if (os === 'linux' && /(?:^|[._-]|\d)(?:rc|beta|alpha|preview|snapshot|dev)\d*(?:$|[._-])/i.test(version)) continue
+          const rawM = String(item.mVersion || '').trim()
+          const mVersion = (rawM || version.split('.').slice(0, 2).join('.')).slice(0, 40)
           if (!version || !url) continue
+          const mirrorUrl = os === 'linux'
+            ? (String(item.mirrorUrl || '').trim().slice(0, 512) || linuxMirrorUrl(target.id, url))
+            : ''
           await pool.query(
-            `INSERT INTO xb_soft_versions (soft_id, os, arch, version, m_version, url, status, sort_order, source)
-             VALUES (?, ?, ?, ?, ?, ?, 'active', ?, 'sync')
+            `INSERT INTO xb_soft_versions (soft_id, os, arch, version, m_version, url, mirror_url, status, sort_order, source)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, 'sync')
              ON DUPLICATE KEY UPDATE
                url = IF(source = 'manual', url, VALUES(url)),
+               mirror_url = IF(source = 'manual', mirror_url, VALUES(mirror_url)),
                m_version = VALUES(m_version),
                sort_order = VALUES(sort_order)`,
-            [target.id, os, arch, version, mVersion, url, order],
+            [target.id, os, arch, version, mVersion, url, mirrorUrl, order],
           )
           order += 1
           syncedCount += 1

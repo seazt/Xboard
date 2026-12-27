@@ -343,6 +343,34 @@ export function cloudLatestRelease(platform: string, channel: string): Promise<C
   return invoke('cloud_latest_release', { platform, channel })
 }
 
+export interface CloudSoftVersion {
+  version: string
+  mVersion: string
+  url: string
+  mirrorUrl: string
+}
+
+export async function cloudSoftVersions(os: string, arch: string, softId?: string): Promise<CloudSoftVersion[]> {
+  const resp = await invoke<{ versions?: Record<string, CloudSoftVersion[]> }>('cloud_soft_versions', {
+    os,
+    arch,
+    softId: softId || null,
+  })
+  if (!resp?.versions) return []
+  if (softId) return resp.versions[softId] || []
+  return Object.values(resp.versions).flat()
+}
+
+/** 读取指定平台后台已同步的软件版本分组（softId -> 版本列表），用于确定该平台可下载的软件目录 */
+export async function cloudSoftVersionMap(os: string, arch: string): Promise<Record<string, CloudSoftVersion[]>> {
+  const resp = await invoke<{ versions?: Record<string, CloudSoftVersion[]> }>('cloud_soft_versions', {
+    os,
+    arch,
+    softId: null,
+  })
+  return resp?.versions && typeof resp.versions === 'object' ? resp.versions : {}
+}
+
 export function cloudUploadImage(filename: string, mime: string, data: string): Promise<string> {
   return invoke('cloud_upload_image', { filename, mime, data })
 }
@@ -1457,6 +1485,14 @@ export interface SoftVersionInfo {
   auth_pass?: string
   install_dir: string
   bin_path: string
+  /** 远程实例所属 SSH profile id；缺省表示本机 */
+  target_id?: string
+  /** 远程实例所属服务器显示名 */
+  target_label?: string
+  /** 远程脚本目录 appId（与部分本地 id 不同时，如 golang->go） */
+  remote_app_id?: string
+  /** 远程安装时使用的版本参数 */
+  remote_version?: string
 }
 
 export interface SoftLogFile {
@@ -2179,6 +2215,8 @@ export const api = {
   cloudLogin,
   cloudLogout,
   cloudMe,
+  cloudSoftVersions,
+  cloudSoftVersionMap,
   syncProfiles,
   aiChat,
   aiTestConnection,

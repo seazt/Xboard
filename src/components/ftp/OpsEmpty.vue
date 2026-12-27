@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { NIcon } from 'naive-ui'
-import { TerminalOutline, CubeOutline, GlobeOutline, ShieldCheckmarkOutline, PulseOutline, GitNetworkOutline, RadioOutline } from '@vicons/ionicons5'
+import { TerminalOutline, CubeOutline, GlobeOutline, ShieldCheckmarkOutline, PulseOutline, GitNetworkOutline, RadioOutline, ConstructOutline } from '@vicons/ionicons5'
 
 const icons = {
   server: TerminalOutline,
   docker: CubeOutline,
+  env: ConstructOutline,
   sites: GlobeOutline,
   ssl: ShieldCheckmarkOutline,
   monitor: PulseOutline,

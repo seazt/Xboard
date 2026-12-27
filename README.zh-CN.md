@@ -53,7 +53,7 @@ Xboard 将数据库连接、远程终端和 HTTP 请求集中在同一个窗口�
 | --- | --- |
 | 数据库 | 浏览 Schema、搜索表注释、使用自动补全编写 SQL、编辑行数据，并将结果导出为 CSV、Excel 或 JSON。 |
 | Redis | 切换逻辑数据库、查看与编辑值、管理过期时间。 |
-| 服务器 | 打开 SSH 终端、通过 SFTP 传输文件、转发端口并管理 Docker 工作负载。 |
+| 服务器 | 打开 SSH 终端、通过 SFTP 传输文件、转发端口、一键安装 Docker / Node.js / Python / Nginx / PM2 / Git 环境，并管理 Docker 工作负载。 |
 | 部署 | 发布网站和 Java 应用、查看构建日志，并从 Gitee、GitHub 或 GitLab 触发发布。 |
 | 监控 | 检查网站可用性、管理 TLS 证书，并通过飞书或 Webhook 发送告警。 |
 | API 调试 | 导入 cURL 命令、编辑请求头和请求体、查看响应，并捕获 HTTP 流量进行调试。 |

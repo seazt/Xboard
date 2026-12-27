@@ -32,7 +32,11 @@ pub fn api_bases() -> Vec<String> {
         }
     }
     if cfg!(debug_assertions) {
-        vec!["http://localhost:5174".to_string()]
+        // 开发调试优先连本机后端；本机未启动/不可达时自动回退到线上后端
+        vec![
+            "http://localhost:5174".to_string(),
+            DEFAULT_API_BASE.trim_end_matches('/').to_string(),
+        ]
     } else {
         vec![DEFAULT_API_BASE.trim_end_matches('/').to_string()]
     }

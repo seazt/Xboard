@@ -42,6 +42,9 @@ const loading = ref(false)
 const syncing = ref(false)
 const error = ref('')
 const softId = ref<string | undefined>(undefined)
+const platform = ref<'win-x86' | 'linux-x86' | 'linux-arm'>('win-x86')
+const platformOS = computed(() => (platform.value.startsWith('linux') ? 'linux' : 'win'))
+const platformArch = computed(() => (platform.value === 'linux-arm' ? 'arm' : 'x86'))
 const statusFilter = ref<'all' | 'active' | 'disabled'>('all')
 const query = ref('')
 const pageNo = ref(1)
@@ -72,7 +75,8 @@ const nameMap = computed(() => {
 
 const columns = [
   { title: '软件', dataIndex: 'softId', key: 'softId', width: 135 },
-  { title: '版本', dataIndex: 'version', key: 'version', width: 110 },
+  { title: '平台', key: 'platform', width: 105 },
+  { title: '版本', dataIndex: 'version', key: 'version', width: 120 },
   { title: '下载地址 / 镜像', dataIndex: 'url', key: 'url', ellipsis: true },
   { title: '来源', dataIndex: 'source', key: 'source', width: 95 },
   { title: '状态', dataIndex: 'status', key: 'status', width: 85 },
@@ -98,7 +102,8 @@ async function load() {
   loading.value = true
   error.value = ''
   const qs = new URLSearchParams({
-    os: 'win',
+    os: platformOS.value,
+    arch: platformArch.value,
     status: statusFilter.value,
     p: String(pageNo.value),
     pageSize: String(pageSize.value),
@@ -133,7 +138,9 @@ async function syncFromUpstream(targetSoftId?: string) {
       failed: { softId: string; name: string; error: string }[]
     }>('/api/admin/soft-versions/sync', {
       method: 'POST',
-      body: targetSoftId ? { softId: targetSoftId, os: 'win', arch: 'x86' } : { os: 'win', arch: 'x86' },
+      body: targetSoftId
+        ? { softId: targetSoftId, os: platformOS.value, arch: platformArch.value }
+        : { os: platformOS.value, arch: platformArch.value },
     })
     if (res.failed.length) {
       message.warning(
@@ -157,8 +164,8 @@ async function syncFromUpstream(targetSoftId?: string) {
 function openCreate() {
   editing.value = null
   form.softId = softId.value || 'postgresql'
-  form.os = 'win'
-  form.arch = 'x86'
+  form.os = platformOS.value
+  form.arch = platformArch.value
   form.version = ''
   form.url = ''
   form.mirrorUrl = ''
@@ -259,7 +266,7 @@ async function copyUrl(url: string) {
   }
 }
 
-watch([softId, statusFilter], () => {
+watch([softId, statusFilter, platform], () => {
   pageNo.value = 1
   void load()
 })
@@ -301,6 +308,11 @@ onMounted(load)
 
     <a-card :bordered="false" class="adm-toolbar-card">
       <a-space wrap>
+        <a-radio-group v-model:value="platform" button-style="solid">
+          <a-radio-button value="win-x86">Windows x64</a-radio-button>
+          <a-radio-button value="linux-x86">Linux x64</a-radio-button>
+          <a-radio-button value="linux-arm">Linux ARM64</a-radio-button>
+        </a-radio-group>
         <a-select
           v-model:value="softId"
           allow-clear
@@ -348,6 +360,11 @@ onMounted(load)
           <template v-if="column.key === 'softId'">
             <strong>{{ nameMap[record.softId] || record.softId }}</strong>
             <div class="adm-sub-text adm-mono" style="font-size: 12px">{{ record.softId }}</div>
+          </template>
+          <template v-else-if="column.key === 'platform'">
+            <a-tag :color="record.os === 'linux' ? 'green' : 'geekblue'">
+              {{ record.os === 'linux' ? (record.arch === 'arm' ? 'Linux ARM64' : 'Linux x64') : 'Windows x64' }}
+            </a-tag>
           </template>
           <template v-else-if="column.key === 'version'">
             <a-tag color="blue">{{ record.version }}</a-tag>
@@ -416,6 +433,24 @@ onMounted(load)
           <a-col :span="12">
             <a-form-item label="版本号" required>
               <a-input v-model:value="form.version" placeholder="例如 19.0 / 8.4.4" />
+            </a-form-item>
+          </a-col>
+        </a-row>
+        <a-row :gutter="12">
+          <a-col :span="12">
+            <a-form-item label="系统平台">
+              <a-select v-model:value="form.os" :disabled="Boolean(editing)">
+                <a-select-option value="win">Windows</a-select-option>
+                <a-select-option value="linux">Linux</a-select-option>
+              </a-select>
+            </a-form-item>
+          </a-col>
+          <a-col :span="12">
+            <a-form-item label="CPU 架构">
+              <a-select v-model:value="form.arch" :disabled="Boolean(editing)">
+                <a-select-option value="x86">x64</a-select-option>
+                <a-select-option value="arm">ARM64</a-select-option>
+              </a-select>
             </a-form-item>
           </a-col>
         </a-row>

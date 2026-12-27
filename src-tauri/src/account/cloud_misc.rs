@@ -26,6 +26,23 @@ pub async fn cloud_notes_push(token: String, notes: Vec<CloudNote>) -> Result<us
 }
 
 #[tauri::command]
+pub async fn cloud_soft_versions(
+    os: String,
+    arch: String,
+    soft_id: Option<String>,
+) -> Result<Value, String> {
+    let mut path = format!(
+        "/api/cloud/soft-versions?os={}&arch={}",
+        url_encode(&os),
+        url_encode(&arch)
+    );
+    if let Some(id) = soft_id.as_deref().filter(|s| !s.is_empty()) {
+        path.push_str(&format!("&softId={}", url_encode(id)));
+    }
+    request_json(Method::GET, &path, None, None).await
+}
+
+#[tauri::command]
 pub async fn cloud_latest_release(
     platform: String,
     channel: String,

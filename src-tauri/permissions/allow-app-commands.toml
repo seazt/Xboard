@@ -108,6 +108,7 @@ commands.allow = [
   "cloud_notes_pull",
   "cloud_notes_push",
   "cloud_list_ads",
+  "cloud_soft_versions",
   "cloud_latest_release",
   "download_app_update",
   "cancel_app_update",

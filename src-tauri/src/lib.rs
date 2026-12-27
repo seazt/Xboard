@@ -218,6 +218,7 @@ pub fn run() {
             account::cloud_misc::cloud_notes_push,
             account::cloud_misc::cloud_list_ads,
             account::cloud_misc::cloud_latest_release,
+            account::cloud_misc::cloud_soft_versions,
             updater::download_app_update,
             updater::cancel_app_update,
             account::cloud_misc::cloud_track_ad_click,
